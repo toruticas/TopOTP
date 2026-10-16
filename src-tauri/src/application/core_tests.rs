@@ -953,7 +953,51 @@ fn native_snapshot_reads_each_record_once_and_never_consumes_hotp() {
     for _ in 0..3 {
         let snapshot = f.core.presentation_snapshot(&epoch).unwrap();
         assert_eq!(snapshot.accounts[0].next_counter.as_deref(), Some("1"));
-        assert_eq!(snapshot.codes[0].code, "755224");
+        assert_eq!(snapshot.codes[0].current.code, "755224");
+        assert!(snapshot.codes[0].next.is_none());
+    }
+    f.core.lock();
+    let before = f.data.lock().unwrap().reads.load(Ordering::SeqCst);
+    assert!(f.core.presentation_snapshot(&epoch).is_err());
+    assert_eq!(f.data.lock().unwrap().reads.load(Ordering::SeqCst), before);
+}
+
+#[test]
+fn native_next_totp_uses_one_authorized_read_and_preserves_parameters() {
+    let f = Fixture::new();
+    let epoch = f.unlock();
+    let mut records = vec![];
+    for (algorithm, period, digits) in [("SHA1", 30, 6), ("SHA256", 45, 8), ("SHA512", 60, 7)] {
+        records.push(crate::compatibility::uri::parse_uri(&format!(
+            "otpauth://totp/Synthetic?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm={algorithm}&period={period}&digits={digits}"
+        )).unwrap());
+    }
+    let expected: HashMap<_, _> = records
+        .iter()
+        .map(|record| {
+            let (_, until) = crate::domain::otp::totp(record, 59).unwrap();
+            (
+                record.id.to_string(),
+                crate::domain::otp::totp(record, until).unwrap().0,
+            )
+        })
+        .collect();
+    f.core
+        .authorized(&epoch, |inner| {
+            inner.vault.commit(
+                records.into_iter().map(|record| (record, false)).collect(),
+                &[],
+            )
+        })
+        .unwrap();
+    let before = f.data.lock().unwrap().reads.load(Ordering::SeqCst);
+    let snapshot = f.core.presentation_snapshot(&epoch).unwrap();
+    assert_eq!(
+        f.data.lock().unwrap().reads.load(Ordering::SeqCst) - before,
+        3
+    );
+    for code in snapshot.codes {
+        assert_eq!(code.next.as_ref(), expected.get(&code.current.id));
     }
     f.core.lock();
     let before = f.data.lock().unwrap().reads.load(Ordering::SeqCst);
@@ -1013,12 +1057,23 @@ fn copy_recalculates_totp_when_the_visible_code_has_expired() {
     )
     .unwrap();
     assert_eq!(
-        core.presentation_snapshot(&epoch).unwrap().codes[0].code,
+        core.presentation_snapshot(&epoch).unwrap().codes[0]
+            .current
+            .code,
         "287082"
+    );
+    assert_eq!(
+        core.presentation_snapshot(&epoch).unwrap().codes[0]
+            .next
+            .as_deref(),
+        Some("359152")
     );
     clock.0.store(60, Ordering::SeqCst);
     core.copy(&epoch, id).unwrap();
     assert_eq!(*clipboard.0.lock().unwrap(), "359152");
+    let next_period = core.presentation_snapshot(&epoch).unwrap();
+    assert_eq!(next_period.codes[0].current.code, "359152");
+    assert_eq!(next_period.codes[0].next.as_deref(), Some("969429"));
 }
 fn qr(value: &str) -> Zeroizing<String> {
     Zeroizing::new(value.to_owned())

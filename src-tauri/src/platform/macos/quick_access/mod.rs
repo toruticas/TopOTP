@@ -1,5 +1,6 @@
 //! Native presentation only. AppKit objects never leave the main thread.
 use crate::domain::account::{AccountSummary, OtpKind};
+use block2::RcBlock;
 use objc2::{
     DefinedClass, MainThreadOnly, define_class, msg_send,
     rc::{Retained, Weak},
@@ -8,20 +9,23 @@ use objc2::{
 };
 use objc2_app_kit::*;
 use objc2_foundation::{
-    MainThreadMarker, NSNotification, NSObjectProtocol, NSPoint, NSRange, NSRect, NSRectEdge,
-    NSSize, NSString,
+    MainThreadMarker, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRange,
+    NSRect, NSRectEdge, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
     rc::Rc,
     time::{Duration, Instant},
 };
+mod controls;
 mod layout;
+use controls::{RowView, lock_button};
 
 #[derive(Clone)]
 pub struct Row {
     pub account: AccountSummary,
     pub code: Option<String>,
+    pub next_code: Option<String>,
     pub remaining: Option<u64>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +58,7 @@ enum Focus {
 }
 struct RowControls {
     id: String,
+    background: Retained<RowView>,
     name: Retained<NSButton>,
     code: Retained<NSButton>,
     remaining: Retained<NSTextField>,
@@ -74,6 +79,8 @@ struct Ivars {
     scroll: OnceCell<Retained<NSScrollView>>,
     document: OnceCell<Retained<NSView>>,
     message: OnceCell<Retained<NSTextField>>,
+    notice: RefCell<Option<(String, Instant)>>,
+    copied: RefCell<Option<(String, Instant)>>,
     rows: RefCell<Vec<Row>>,
     controls: RefCell<Vec<RowControls>>,
     selected: Cell<Option<usize>>,
@@ -220,6 +227,8 @@ impl Controller {
             scroll: OnceCell::new(),
             document: OnceCell::new(),
             message: OnceCell::new(),
+            notice: RefCell::new(None),
+            copied: RefCell::new(None),
             rows: RefCell::new(vec![]),
             controls: RefCell::new(vec![]),
             selected: Cell::new(None),
@@ -235,22 +244,19 @@ impl Controller {
         let root: Retained<ContainerView> =
             unsafe { msg_send![ContainerView::alloc(mtm), initWithFrame: rect(0.,0.,380.,480.)] };
         let title = label(mtm, "TopOTP", rect(16., 444., 76., 24.), 16.);
-        let lock = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &string("Bloquear"),
-                Some(&this),
-                Some(sel!(lockVault:)),
-                mtm,
-            )
-        };
+        let lock = lock_button(mtm, &this);
         if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &string("lock"),
             Some(&string("Bloquear")),
         ) {
             lock.setImage(Some(&image));
-            lock.setTitle(&string(""));
         }
         lock.setBordered(false);
+        lock.setControlSize(NSControlSize::Small);
+        lock.setFont(Some(&NSFont::systemFontOfSize(12.)));
+        lock.setImagePosition(NSCellImagePosition::ImageLeft);
+        lock.setImageHugsTitle(true);
+        lock.setAlignment(NSTextAlignment::Center);
         lock.setAccessibilityLabel(Some(&string("Bloquear")));
         lock.setToolTip(Some(&string("Bloquear cofre")));
         let search =
@@ -270,7 +276,8 @@ impl Controller {
         let scroll =
             NSScrollView::initWithFrame(NSScrollView::alloc(mtm), rect(6., 64., 368., 332.));
         scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
+        // Visibility follows the document extent explicitly, including first show.
+        scroll.setAutohidesScrollers(false);
         scroll.setDrawsBackground(false);
         let document: Retained<FlippedView> =
             unsafe { msg_send![FlippedView::alloc(mtm), initWithFrame: rect(0.,0.,350.,332.)] };
@@ -286,6 +293,8 @@ impl Controller {
             )
         };
         more.setAlignment(NSTextAlignment::Left);
+        more.setFont(Some(&NSFont::boldSystemFontOfSize(11.)));
+        more.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
         more.setImagePosition(NSCellImagePosition::ImageRight);
         more.setImage(
             NSImage::imageWithSystemSymbolName_accessibilityDescription(
@@ -295,7 +304,7 @@ impl Controller {
             .as_deref(),
         );
         more.setAccessibilityLabel(Some(&string("Mais")));
-        let action_group = NSView::initWithFrame(NSView::alloc(mtm), rect(12., 46., 356., 0.));
+        let action_group = NSView::initWithFrame(NSView::alloc(mtm), rect(12., 42., 356., 0.));
         let mut actions = Vec::new();
         for (index, (tag, title)) in [
             (2, "Nova entrada"),
@@ -317,9 +326,9 @@ impl Controller {
             };
             item.setTag(tag);
             item.setFrame(rect(
-                10.,
+                0.,
                 (layout::ACTION_COUNT - index - 1) as f64 * layout::ACTION_HEIGHT,
-                346.,
+                356.,
                 layout::ACTION_HEIGHT,
             ));
             item.setAlignment(NSTextAlignment::Left);
@@ -337,7 +346,7 @@ impl Controller {
             )
         };
         settings.setTag(6);
-        settings.setFrame(rect(12., 6., 356., 28.));
+        settings.setFrame(rect(12., 6., 356., 26.));
         settings.setAlignment(NSTextAlignment::Left);
         settings.setBordered(false);
         settings.setAccessibilityLabel(Some(&string("Configurações")));
@@ -345,7 +354,7 @@ impl Controller {
         section_separator.setBoxType(NSBoxType::Separator);
         let settings_separator = NSBox::new(mtm);
         settings_separator.setBoxType(NSBoxType::Separator);
-        settings_separator.setFrame(rect(16., 40., 348., 1.));
+        settings_separator.setFrame(rect(16., 38., 348., 1.));
         more.setBordered(false);
         root.addSubview(&title);
         root.addSubview(&lock);
@@ -378,9 +387,9 @@ impl Controller {
         this.render(true);
         this
     }
-    fn layout(&self, count: usize) {
+    fn layout(&self, count: usize, message: bool) {
         let expanded = self.ivars().expanded.get();
-        let layout = layout::panel(count, expanded);
+        let layout = layout::panel(count, expanded, message);
         let size = layout.size;
         // Resize the host before its view so AppKit observes the actual change.
         if let Some(popover) = self.ivars().popover.get().and_then(Weak::load) {
@@ -391,19 +400,14 @@ impl Controller {
             .title
             .get()
             .unwrap()
-            .setFrame(rect(16., size.height - 36., 76., 24.));
+            .setFrame(rect(16., size.height - 34., 76., 22.));
         let lock = self.ivars().lock.get().unwrap();
-        lock.setFrame(rect(
-            96.,
-            size.height - 36.,
-            if lock.image().is_some() { 24. } else { 72. },
-            24.,
-        ));
+        lock.setFrame(rect(size.width - 116., size.height - 34., 100., 24.));
         self.ivars()
             .search
             .get()
             .unwrap()
-            .setFrame(rect(14., size.height - 74., 352., 28.));
+            .setFrame(rect(14., size.height - 66., 352., 26.));
         let scroll = self.ivars().scroll.get().unwrap();
         scroll.setFrame(rect(6., layout.list_y, 368., layout.list_height));
         scroll.setHidden(count == 0);
@@ -411,20 +415,20 @@ impl Controller {
             .message
             .get()
             .unwrap()
-            .setFrame(rect(16., layout.message_y, 348., 18.));
+            .setFrame(rect(16., layout.message_y, 348., 16.));
         self.ivars()
             .more
             .get()
             .unwrap()
-            .setFrame(rect(12., layout.more_y, 356., 28.));
+            .setFrame(rect(12., layout.more_y, 356., 22.));
         self.ivars().section_separator.get().unwrap().setFrame(rect(
             16.,
-            layout.more_y + 32.,
+            layout.more_y + 26.,
             348.,
             1.,
         ));
         let group = self.ivars().action_group.get().unwrap();
-        group.setFrame(rect(12., 46., 356., layout.actions_height));
+        group.setFrame(rect(12., 42., 356., layout.actions_height));
         group.setHidden(!expanded);
         self.ivars()
             .more
@@ -501,7 +505,7 @@ impl Controller {
             .iter()
             .position(|row| row.id == id)
         {
-            self.ivars().selected.set(Some(index));
+            self.select(index);
         }
         (self.ivars().callback)(Action::Interact);
         (self.ivars().callback)(if next {
@@ -530,17 +534,18 @@ impl Controller {
     fn select(&self, index: usize) {
         self.ivars().selected.set(Some(index));
         for (i, row) in self.ivars().controls.borrow().iter().enumerate() {
-            row.name.setState(if i == index {
-                NSControlStateValueOn
-            } else {
-                NSControlStateValueOff
-            });
+            row.background.set_selected(i == index);
         }
         self.ivars()
             .document
             .get()
             .unwrap()
-            .scrollRectToVisible(rect(0., index as f64 * 60., 350., 60.));
+            .scrollRectToVisible(rect(
+                0.,
+                index as f64 * layout::ROW_HEIGHT,
+                350.,
+                layout::ROW_HEIGHT,
+            ));
     }
     fn save_focus(&self) {
         let search = self.ivars().search.get().unwrap();
@@ -643,16 +648,24 @@ impl Controller {
         }
     }
     fn clear_codes(&self) {
+        self.ivars().notice.borrow_mut().take();
+        self.ivars().copied.borrow_mut().take();
         for row in self.ivars().rows.borrow_mut().iter_mut() {
             row.code = None;
+            row.next_code = None;
             row.remaining = None;
         }
         for row in self.ivars().controls.borrow().iter() {
+            row.background.set_hovered(false);
             row.code.setTitle(&string("— — —"));
+            row.code.setContentTintColor(None);
+            row.code.setToolTip(None);
             row.remaining.setStringValue(&string(""));
         }
     }
     fn reset(&self) {
+        self.ivars().notice.borrow_mut().take();
+        self.ivars().copied.borrow_mut().take();
         self.ivars().rows.borrow_mut().clear();
         self.ivars()
             .search
@@ -691,7 +704,31 @@ impl Controller {
             .get()
             .unwrap()
             .setEnabled(!rows.is_empty());
-        self.layout(filtered.len());
+        let notice = {
+            let mut notice = self.ivars().notice.borrow_mut();
+            if notice
+                .as_ref()
+                .is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(3))
+            {
+                notice.take();
+            }
+            notice.as_ref().map(|(text, _)| text.clone())
+        };
+        let message = notice.unwrap_or_else(|| {
+            if rows.is_empty() {
+                "Nenhuma conta cadastrada.".into()
+            } else if filtered.is_empty() {
+                "Nenhuma conta encontrada.".into()
+            } else {
+                String::new()
+            }
+        });
+        self.layout(filtered.len(), !message.is_empty());
+        self.ivars()
+            .message
+            .get()
+            .unwrap()
+            .setHidden(message.is_empty());
         let same = !force
             && self
                 .ivars()
@@ -716,6 +753,16 @@ impl Controller {
                 filtered.len() as f64 * layout::ROW_HEIGHT,
             ));
             for (index, row) in filtered.iter().enumerate() {
+                let background = RowView::new(
+                    mtm,
+                    rect(
+                        0.,
+                        index as f64 * layout::ROW_HEIGHT,
+                        350.,
+                        layout::ROW_HEIGHT,
+                    ),
+                );
+                background.set_selected(self.ivars().selected.get() == Some(index));
                 let name = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &string(&row_title(row)),
@@ -724,12 +771,11 @@ impl Controller {
                         mtm,
                     )
                 };
-                name.setFrame(rect(6., index as f64 * 60., 210., 56.));
+                name.setFrame(rect(8., 3., 180., 38.));
                 name.setAlignment(NSTextAlignment::Left);
                 name.setBezelStyle(NSBezelStyle::AccessoryBar);
                 name.setBordered(false);
-                name.setButtonType(NSButtonType::PushOnPushOff);
-                name.setFont(Some(&NSFont::systemFontOfSize(13.)));
+                name.setFont(Some(&NSFont::systemFontOfSize(12.)));
                 name.setIdentifier(Some(&string(&row.account.id)));
                 if let Some(cell) = name.cell() {
                     cell.setWraps(true);
@@ -743,20 +789,19 @@ impl Controller {
                         mtm,
                     )
                 };
-                code.setFrame(rect(218., index as f64 * 60. + 2., 126., 30.));
+                code.setFrame(rect(208., 0., 134., 25.));
                 code.setBordered(false);
                 code.setIdentifier(Some(&string(&row.account.id)));
                 code.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
                     17., 0.5,
                 )));
-                let remaining = label(
-                    mtm,
-                    "",
-                    rect(228., index as f64 * 60. + 33., 112., 16.),
-                    10.,
-                );
+                let remaining = label(mtm, "", rect(196., 25., 146., 14.), 9.);
                 remaining.setAlignment(NSTextAlignment::Right);
+                remaining.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
+                    9., 0.,
+                )));
                 remaining.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                remaining.setHidden(row.account.kind == OtpKind::Hotp);
                 let next = if row.account.kind == OtpKind::Hotp {
                     let next = unsafe {
                         NSButton::buttonWithTitle_target_action(
@@ -766,7 +811,7 @@ impl Controller {
                             mtm,
                         )
                     };
-                    next.setFrame(rect(228., index as f64 * 60. + 31., 112., 22.));
+                    next.setFrame(rect(216., 25., 126., 16.));
                     next.setBordered(false);
                     next.setFont(Some(&NSFont::systemFontOfSize(10.)));
                     next.setIdentifier(Some(&string(&row.account.id)));
@@ -778,14 +823,16 @@ impl Controller {
                 } else {
                     None
                 };
-                document.addSubview(&name);
-                document.addSubview(&code);
-                document.addSubview(&remaining);
+                background.addSubview(&name);
+                background.addSubview(&code);
+                background.addSubview(&remaining);
                 if let Some(next) = &next {
-                    document.addSubview(next);
+                    background.addSubview(next);
                 }
+                document.addSubview(&background);
                 self.ivars().controls.borrow_mut().push(RowControls {
                     id: row.account.id.clone(),
+                    background,
                     name,
                     code,
                     remaining,
@@ -817,23 +864,40 @@ impl Controller {
                 .unwrap_or_else(|| "— — —".into());
             control.code.setTitle(&string(&code));
             control.code.setEnabled(row.code.is_some());
-            control.remaining.setStringValue(&string(
-                &row.remaining
-                    .map(|seconds| format!("{seconds} s"))
-                    .unwrap_or_default(),
-            ));
+            let copied = self
+                .ivars()
+                .copied
+                .borrow()
+                .as_ref()
+                .is_some_and(|(id, at)| {
+                    id == &row.account.id && at.elapsed() < Duration::from_secs(2)
+                });
+            if copied {
+                control
+                    .code
+                    .setContentTintColor(Some(&NSColor::systemGreenColor()));
+            } else {
+                control.code.setContentTintColor(None);
+            }
+            let preview = row
+                .next_code
+                .as_deref()
+                .map(|code| {
+                    let formatted =
+                        format!("{} {}", &code[..code.len() / 2], &code[code.len() / 2..]);
+                    match row.remaining {
+                        Some(seconds) => format!("Próximo: {formatted} · {seconds} s"),
+                        None => format!("Próximo: {formatted}"),
+                    }
+                })
+                .unwrap_or_default();
+            control.remaining.setStringValue(&string(&preview));
         }
         self.ivars()
             .message
             .get()
             .unwrap()
-            .setStringValue(&string(if rows.is_empty() {
-                "Nenhuma conta cadastrada."
-            } else if filtered.is_empty() {
-                "Nenhuma conta encontrada."
-            } else {
-                "Clique em um código para copiar."
-            }));
+            .setStringValue(&string(&message));
     }
 }
 struct Panel {
@@ -846,7 +910,7 @@ pub fn install(callback: Callback) {
     let controller = Controller::new(mtm, callback);
     let popover = NSPopover::new(mtm);
     popover.setContentViewController(Some(&controller));
-    popover.setContentSize(layout::panel(0, false).size);
+    popover.setContentSize(layout::panel(0, false, true).size);
     controller
         .ivars()
         .popover
@@ -935,16 +999,79 @@ pub fn expire_hidden() {
         }
     });
 }
+/// Called only after a successful, still-authorized clipboard operation.
+pub fn copied(id: &str) {
+    let controller = PANEL.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .filter(|panel| panel.popover.isShown())
+            .map(|panel| panel.controller.clone())
+    });
+    let Some(controller) = controller else {
+        return;
+    };
+    if !controller
+        .ivars()
+        .rows
+        .borrow()
+        .iter()
+        .any(|row| row.account.id == id)
+    {
+        return;
+    }
+    let ticket = Instant::now();
+    controller.ivars().notice.borrow_mut().take();
+    *controller.ivars().copied.borrow_mut() = Some((id.into(), ticket));
+    controller.render(false);
+
+    // A nonvisual announcement keeps confirmation available to VoiceOver.
+    let announcement = string("Código copiado");
+    let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::Medium.0);
+    // SAFETY: A main-thread view and Apple's documented key/value types.
+    unsafe {
+        let info = NSDictionary::from_slices(
+            &[NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey],
+            &[&*announcement as &objc2::runtime::AnyObject, &*priority],
+        );
+        NSAccessibilityPostNotificationWithUserInfo(
+            &controller.view(),
+            NSAccessibilityAnnouncementRequestedNotification,
+            Some(&info),
+        );
+    }
+    let weak = Weak::from_retained(&controller);
+    let block = RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
+        if let Some(controller) = weak.load() {
+            let current = controller
+                .ivars()
+                .copied
+                .borrow()
+                .as_ref()
+                .is_some_and(|(_, at)| *at == ticket);
+            if current {
+                controller.ivars().copied.borrow_mut().take();
+                controller.render(false);
+            }
+        }
+    });
+    // SAFETY: One-shot timer and controller remain on the main run loop. The
+    // ticket prevents an older timer from clearing a newer copy confirmation.
+    unsafe {
+        let timer = NSTimer::timerWithTimeInterval_repeats_block(2., false, &block);
+        NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
+    }
+}
 pub fn notice(text: &str) {
     PANEL.with(|slot| {
-        if let Some(panel) = slot.borrow().as_ref() {
-            panel
-                .controller
-                .ivars()
-                .message
-                .get()
-                .unwrap()
-                .setStringValue(&string(text));
+        if let Some(panel) = slot.borrow().as_ref()
+            && panel.popover.isShown()
+        {
+            *panel.controller.ivars().notice.borrow_mut() = if text.is_empty() {
+                None
+            } else {
+                Some((text.into(), Instant::now()))
+            };
+            panel.controller.render(false);
         }
     });
 }

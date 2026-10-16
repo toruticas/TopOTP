@@ -52,12 +52,35 @@ fn next_is(view: &NSView, next: &NSView) -> bool {
     // SAFETY: Both views and their key-view loop are retained by this controller.
     unsafe { view.nextKeyView() }.is_some_and(|view| view.isEqual(Some(next)))
 }
+fn green(controller: &Controller, index: usize) -> bool {
+    controller.ivars().controls.borrow()[index]
+        .code
+        .contentTintColor()
+        .is_some_and(|color| color.isEqual(Some(&*NSColor::systemGreenColor())))
+}
+fn hover(row: &RowView, window: &NSWindow, entered: bool) {
+    // SAFETY: The event targets only the owned synthetic row and carries no user data.
+    let event = unsafe {
+        NSEvent::enterExitEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_trackingNumber_userData(
+            if entered { NSEventType::MouseEntered } else { NSEventType::MouseExited },
+            NSPoint::new(10., 10.), NSEventModifierFlags::empty(), 0.,
+            window.windowNumber(), None, 0, 0, std::ptr::null_mut(),
+        ).unwrap()
+    };
+    if entered {
+        row.mouseEntered(&event);
+    } else {
+        row.mouseExited(&event);
+    }
+}
 pub fn run() {
     let mtm = MainThreadMarker::new().unwrap();
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     let copies = Rc::new(Cell::new(0));
     let received = copies.clone();
+    let next_codes = Rc::new(Cell::new(0));
+    let received_next = next_codes.clone();
     let menu_actions = Rc::new(RefCell::new(Vec::new()));
     let received_menu_actions = menu_actions.clone();
     install(Rc::new(move |action| match action {
@@ -66,9 +89,10 @@ pub fn run() {
             received_menu_actions.borrow_mut().push(action);
             notice("Ação nativa recebida");
         }
-        Action::Copy(_) => {
+        Action::Next(_) => received_next.set(received_next.get() + 1),
+        Action::Copy(id) => {
             received.set(received.get() + 1);
-            notice("Cópia sintética recebida");
+            copied(&id);
         }
         _ => {}
     }));
@@ -89,6 +113,7 @@ pub fn run() {
     let mut synthetic_rows = vec![Row {
         account: account.clone(),
         code: Some("123456".into()),
+        next_code: Some("234567".into()),
         remaining: Some(18),
     }];
     for index in 2..=12 {
@@ -100,6 +125,7 @@ pub fn run() {
                 ..account.clone()
             },
             code: Some("654321".into()),
+            next_code: Some("765432".into()),
             remaining: Some(22),
         });
     }
@@ -139,9 +165,82 @@ pub fn run() {
         controller.render(true);
         controller.select(0);
         controller.activate(0, false);
+        let copy_feedback = green(&controller, 0)
+            && ivars.message.get().unwrap().isHidden()
+            && popover.contentSize().height == 192.;
+        notice("Falha sintética");
+        let error_feedback = !ivars.message.get().unwrap().isHidden();
+        *ivars.notice.borrow_mut() = Some((
+            "Falha sintética".into(),
+            Instant::now() - Duration::from_secs(3),
+        ));
+        controller.render(false);
+        let no_hint = ivars.message.get().unwrap().isHidden()
+            && ivars.message.get().unwrap().stringValue().is_empty();
         let accent = ivars.controls.borrow().len() == 1;
-        let compact = popover.contentSize().height == 252. && window.frame().size.height < 295.;
+        let compact = popover.contentSize().height == 192. && window.frame().size.height < 235.;
         capture(&controller, "native-probe-one.png");
+        let (background, countdown) = {
+            let controls = ivars.controls.borrow();
+            (
+                controls[0].background.clone(),
+                controls[0].remaining.clone(),
+            )
+        };
+        background.set_selected(false);
+        hover(&background, &window, true);
+        let hover_entered = background.hovered();
+        capture(&controller, "native-probe-one-hover.png");
+        hover(&background, &window, false);
+        let hover_exited = !background.hovered();
+        let hover_no_actions = copies.get() == 1 && next_codes.get() == 0;
+        let tracking_registered = background.trackingAreas().iter().any(|area| {
+            area.options().contains(
+                NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::InVisibleRect,
+            )
+        });
+        let secondary_countdown = countdown.stringValue().to_string() == "Próximo: 234 567 · 18 s"
+            && countdown.font().unwrap().pointSize() == 9.
+            && countdown
+                .textColor()
+                .unwrap()
+                .isEqual(Some(&*NSColor::secondaryLabelColor()));
+        let more_subtle = more.font().unwrap().pointSize() == 11.
+            && more.font().unwrap().pointSize() < settings.font().unwrap().pointSize()
+            && more
+                .contentTintColor()
+                .unwrap()
+                .isEqual(Some(&*NSColor::tertiaryLabelColor()));
+        let more_bold = more
+            .font()
+            .unwrap()
+            .fontDescriptor()
+            .symbolicTraits()
+            .contains(NSFontDescriptorSymbolicTraits::TraitBold);
+        let more_title = more.convertRect_toView(
+            more.cell().unwrap().titleRectForBounds(more.bounds()),
+            Some(&controller.view()),
+        );
+        let actions_aligned = actions.iter().all(|action| {
+            let title = action.convertRect_toView(
+                action.cell().unwrap().titleRectForBounds(action.bounds()),
+                Some(&controller.view()),
+            );
+            (title.origin.x - more_title.origin.x).abs() < 0.5
+        });
+        let lock = ivars.lock.get().unwrap();
+        let cell = lock.cell().unwrap();
+        let icon_rect = cell.imageRectForBounds(lock.bounds());
+        let text_rect = cell.titleRectForBounds(lock.bounds());
+        let left_padding = icon_rect.origin.x.min(text_rect.origin.x);
+        let right_padding = lock.bounds().size.width
+            - (icon_rect.origin.x + icon_rect.size.width)
+                .max(text_rect.origin.x + text_rect.size.width);
+        let lock_grouped = lock.imageHugsTitle()
+            && text_rect.origin.x - icon_rect.origin.x - icon_rect.size.width <= 8.
+            && left_padding >= 4.
+            && (left_padding - right_padding).abs() < 1.;
+
         let frame = window.frame();
         let anchor = button.window().unwrap().frame();
         let content = controller.view();
@@ -154,8 +253,8 @@ pub fn run() {
         let expanded_inline = ivars.expanded.get()
             && !group.isHidden()
             && popover.isShown()
-            && popover.contentSize().height == 392.
-            && window.frame().size.height < 435.
+            && popover.contentSize().height == 312.
+            && window.frame().size.height < 355.
             && group
                 .window()
                 .is_some_and(|host| host.isEqual(Some(&*window)))
@@ -183,12 +282,21 @@ pub fn run() {
             .setSelectedRange(NSRange::new(1, 2));
         click(more);
         let expanded_capped = popover.contentSize().height == 480.
-            && scroll_view.contentView().bounds().size.height == 148.
+            && scroll_view.contentView().bounds().size.height == 212.
             && scroll_view.hasVerticalScroller()
             && settings.frame() == settings_frame;
         let scroll = scroll_view.contentView().bounds().origin;
         hide();
-        let masked = ivars.rows.borrow().iter().all(|row| row.code.is_none());
+        let masked = ivars
+            .rows
+            .borrow()
+            .iter()
+            .all(|row| row.code.is_none() && row.next_code.is_none())
+            && ivars
+                .controls
+                .borrow()
+                .iter()
+                .all(|row| row.remaining.stringValue().is_empty());
         ivars
             .hidden_at
             .set(Some(Instant::now() - Duration::from_secs(29)));
@@ -223,14 +331,14 @@ pub fn run() {
             && !ivars.expanded.get()
             && group.isHidden();
         show(&button, vec![synthetic_rows[0].clone()], "one-account");
-        let single_account = popover.contentSize().height == 252.
-            && window.frame().size.height < 295.
+        let single_account = popover.contentSize().height == 192.
+            && window.frame().size.height < 235.
             && search.isEnabled();
         search.setStringValue(&string("sem-correspondencia"));
         controller.render(true);
         let no_results_editable = search.isEnabled()
             && ivars.controls.borrow().is_empty()
-            && popover.contentSize().height == 192.;
+            && popover.contentSize().height == 166.;
         click(more);
         show(&button, vec![], "first-use");
         let epoch_reset = !ivars.expanded.get() && group.isHidden();
@@ -281,6 +389,30 @@ pub fn run() {
             && lock.frame().origin.y > search.frame().origin.y + search.frame().size.height;
         click(lock);
         let lock_dispatched = menu_actions.borrow().last() == Some(&MenuAction::Lock);
+        let lock_right_labelled = lock.title().to_string() == "Bloquear"
+            && lock.image().is_some()
+            && !lock.isBordered()
+            && lock.frame().origin.x + lock.frame().size.width
+                == controller.view().frame().size.width - 16.;
+        let mut hotp = synthetic_rows[0].clone();
+        hotp.account.kind = OtpKind::Hotp;
+        hotp.account.next_counter = Some("0".into());
+        hotp.remaining = None;
+        hotp.next_code = None;
+        show(&button, vec![hotp], "hotp");
+        let (hotp_background, next) = {
+            let controls = ivars.controls.borrow();
+            (
+                controls[0].background.clone(),
+                controls[0].next.clone().unwrap(),
+            )
+        };
+        hover(&hotp_background, &window, true);
+        let hotp_no_automatic_generation = next_codes.get() == 0 && hotp_background.hovered();
+        click(&next);
+        let hotp_explicit_generation = next_codes.get() == 1;
+        hide();
+        let hide_clears_hover = !hotp_background.hovered();
         show(&button, synthetic_rows.clone(), "synthetic");
         capture(&controller, "native-probe.png");
         click(more);
@@ -291,7 +423,7 @@ pub fn run() {
         let output =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../.artifacts/native-quick-access");
         std::fs::create_dir_all(&output).unwrap();
-        let report = serde_json::json!({
+        let mut report = serde_json::json!({
             "syntheticOnly": true,
             "nativeSearchFocused": focus,
             "keyboardInputReceived": typed,
@@ -327,14 +459,82 @@ pub fn run() {
             "headerLockDispatched": lock_dispatched,
             "popoverStillOpen": popover.isShown()
         });
-        std::fs::write(
-            output.join("native-probe.json"),
-            serde_json::to_vec_pretty(&report).unwrap(),
-        )
-        .unwrap();
-        later(0.15, move || {
+        for (key, value) in [
+            ("copyFeedbackGreenWithoutMessage", copy_feedback),
+            ("errorFeedbackPreserved", error_feedback),
+            ("moreBold", more_bold),
+            ("expandedActionsAligned", actions_aligned),
+            ("lockIconGroupedWithSymmetricPadding", lock_grouped),
+            ("copyHintRemovedAndFeedbackExpires", no_hint),
+            ("rowHoverEntered", hover_entered),
+            ("rowHoverExited", hover_exited),
+            ("hoverDoesNotDispatchActions", hover_no_actions),
+            ("nativeTrackingRegistered", tracking_registered),
+            ("secondaryNextToken", secondary_countdown),
+            ("moreSmallerAndSubdued", more_subtle),
+            ("lockLabelledAtRight", lock_right_labelled),
+            ("hotpNoAutomaticGeneration", hotp_no_automatic_generation),
+            ("hotpExplicitGeneration", hotp_explicit_generation),
+            ("hideClearsHover", hide_clears_hover),
+        ] {
+            report[key] = value.into();
+        }
+        let report = Rc::new(RefCell::new(report));
+        let first = synthetic_rows[0].account.id.clone();
+        copied(&first);
+        capture(&controller, "native-probe-copied.png");
+        let renewed_controller = controller.clone();
+        let renewed_report = report.clone();
+        later(0.2, move || {
+            copied(&first);
+            renewed_report.borrow_mut()["copyFeedbackRenews"] =
+                green(&renewed_controller, 0).into();
+        });
+        let second = synthetic_rows[1].account.id.clone();
+        let moved_controller = controller.clone();
+        let moved_report = report.clone();
+        later(0.6, move || {
+            copied(&second);
+            moved_report.borrow_mut()["copyFeedbackMovesToCopiedAccount"] =
+                (!green(&moved_controller, 0) && green(&moved_controller, 1)).into();
+        });
+        let guarded_controller = controller.clone();
+        let guarded_report = report.clone();
+        later(2.4, move || {
+            guarded_report.borrow_mut()["olderCopyTimersPreserveLatestFeedback"] =
+                green(&guarded_controller, 1).into();
+        });
+        let synthetic_rows = synthetic_rows.clone();
+        let button = button.clone();
+        later(2.9, move || {
+            let normal =
+                controller.ivars().controls.borrow().iter().all(|row| {
+                    row.code.contentTintColor().is_none() && row.code.toolTip().is_none()
+                });
+            report.borrow_mut()["copyFeedbackExpiresAfterTwoSeconds"] = normal.into();
+            copied(&synthetic_rows[0].account.id);
+            hide();
+            let cleared = controller.ivars().copied.borrow().is_none()
+                && controller
+                    .ivars()
+                    .controls
+                    .borrow()
+                    .iter()
+                    .all(|row| row.code.contentTintColor().is_none());
+            show(&button, synthetic_rows.clone(), "synthetic");
+            report.borrow_mut()["hideDiscardsCopyFeedback"] =
+                (cleared && !green(&controller, 0)).into();
+            report.borrow_mut()["copyFeedbackDoesNotResizePanel"] = (popover.contentSize().height
+                == 480.
+                && controller.ivars().message.get().unwrap().isHidden())
+            .into();
             capture(&controller, "native-probe-expanded.png");
-            println!("{report}");
+            std::fs::write(
+                output.join("native-probe.json"),
+                serde_json::to_vec_pretty(&*report.borrow()).unwrap(),
+            )
+            .unwrap();
+            println!("{}", report.borrow());
             NSApplication::sharedApplication(mtm).terminate(None);
         });
     });

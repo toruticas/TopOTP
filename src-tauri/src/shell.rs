@@ -124,7 +124,8 @@ fn rows(core: &Core, epoch: &str) -> AppResult<Vec<Row>> {
         Ok(accounts
             .into_iter()
             .map(|account| {
-                let code = codes.iter().find(|code| code.id == account.id);
+                let presentation = codes.iter().find(|code| code.current.id == account.id);
+                let code = presentation.map(|code| &code.current);
                 let remaining = code.and_then(|code| {
                     code.valid_until
                         .map(|until| (until - code.server_time).max(0.) as u64)
@@ -132,6 +133,7 @@ fn rows(core: &Core, epoch: &str) -> AppResult<Vec<Row>> {
                 Row {
                     account,
                     code: code.map(|code| code.code.clone()),
+                    next_code: presentation.and_then(|code| code.next.clone()),
                     remaining,
                 }
             })
@@ -280,19 +282,13 @@ fn native_action(app: &tauri::AppHandle, action: Action) {
                             shell.core.copy(&status.epoch, id)
                         }
                     });
-                let message = match result {
-                    Ok(()) => {
-                        if next {
-                            "Código gerado.".into()
-                        } else {
-                            "Código copiado.".into()
-                        }
-                    }
-                    Err(error) => error.to_string(),
-                };
                 let _ = app.run_on_main_thread(move || {
                     if shell.core.authorized(&status.epoch, |_| Ok(())).is_ok() {
-                        quick_access::notice(&message);
+                        match result {
+                            Ok(()) if !next => quick_access::copied(&id),
+                            Ok(()) => quick_access::notice("Código gerado."),
+                            Err(error) => quick_access::notice(&error.to_string()),
+                        }
                     }
                 });
             });

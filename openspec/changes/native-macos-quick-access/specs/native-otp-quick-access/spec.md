@@ -77,6 +77,29 @@ A lista MUST apresentar serviço, conta e código TOTP com validade textual, res
 - **WHEN** o armazenamento recusa o incremento solicitado
 - **THEN** o app informa a falha e não entrega o novo código
 
+### Requirement: Compact rows and quiet secondary controls
+
+Linhas OTP MUST usar altura compacta de 44 pontos, preservando serviço/conta, código e ação HOTP sem sobreposição. Mais MUST usar fonte menor em negrito e cor terciária do sistema, mantendo as outras ações com contraste normal e respeitando tema/acessibilidade. A instrução permanente “Clique em um código para copiar.” MUST ser removida sem reservar uma linha vazia. Cópia concluída e ainda autorizada MUST deixar o texto do OTP atual verde por dois segundos, sem mensagem visível nem redimensionar o painel; copiar novamente MUST reiniciar o prazo, inclusive ao trocar de conta. Timers antigos MUST NOT retirar uma confirmação mais recente. Erros MUST continuar legíveis. Feedback MUST ser descartado ao ocultar/resetar, sem reaparecer na reabertura. Confirmação de cópia MUST continuar disponível por anúncio não visual de acessibilidade. O código do próximo período MUST aparecer abaixo do TOTP com fonte menor e contraste secundário; HOTP MUST manter geração somente por ação explícita.
+
+Passar o mouse MUST destacar a linha inteira com fundo arredondado nativo, inclusive quando o ponteiro está sobre nome/código. Sair MUST retirar o hover; navegação por teclado MUST preservar seleção visível. Hover MUST NOT copiar, gerar códigos, ler o cofre nem renovar a sessão. Ocultar/resetar MUST limpar hover.
+
+O próximo TOTP MUST ser calculado somente no snapshot nativo autorizado, com período/algoritmo/dígitos da conta e a mesma leitura usada pelo código atual. MUST NOT ser incluído no DTO IPC web comum nem gerar uma leitura adicional do Keychain. A cópia principal MUST continuar recalculando o código atual. Ocultar ou revogar MUST retirar atual/próximo da apresentação. HOTP MUST NOT antecipar ou consumir outro contador.
+
+#### Scenario: Next code becomes current
+
+- **WHEN** o relógio atravessa o fim do período TOTP
+- **THEN** o próximo código antes exibido corresponde ao atual, a prévia avança um período e copiar usa o atual vigente
+
+#### Scenario: Hover a TOTP or HOTP row
+
+- **WHEN** o ponteiro entra e sai de uma linha, inclusive sobre seus controles
+- **THEN** o destaque acompanha a linha sem invocar cópia, geração HOTP ou interação no core
+
+#### Scenario: Feedback without a permanent copy instruction
+
+- **WHEN** há contas sem feedback pendente
+- **THEN** nenhuma instrução de cópia nem espaço dedicado a ela aparece; uma cópia explícita recebe confirmação pela cor durante dois segundos, sem linha de mensagem
+
 ### Requirement: Native search and keyboard interaction
 
 O painel MUST oferecer campo de busca nativo que filtre serviço e conta enquanto o usuário digita, sem diferenciar maiúsculas/minúsculas ou acentos. MUST permitir focar a busca por teclado, navegar nos resultados, copiar a seleção e acessar Mais com nomes e foco acessíveis. A busca MUST NOT persistir histórico. Busca sem resultado e cofre vazio MUST ter mensagens distintas e manter Mais disponível. Rótulos importados MUST ser tratados como texto.
@@ -95,11 +118,11 @@ A busca MUST ficar desativada quando não há contas no cofre e voltar a ficar a
 
 ### Requirement: Native More accordion and fixed Settings footer
 
-Mais MUST expandir/recolher uma seção nativa dentro do mesmo painel, com as ações Nova entrada, Escanear QR da tela, Importar, Exportar e Sair. MUST iniciar recolhido, indicar o estado por chevron e expô-lo à acessibilidade. As ações MUST seguir a ordem visual e ser alcançáveis por teclado somente quando expandidas. Recolher com foco numa ação MUST retornar o foco a Mais. Expandir/recolher MUST NOT fechar o painel, apagar a busca ou consumir HOTP.
+Mais MUST expandir/recolher uma seção nativa dentro do mesmo painel, com as ações Nova entrada, Escanear QR da tela, Importar, Exportar e Sair. MUST iniciar recolhido, indicar o estado por chevron e expô-lo à acessibilidade. As ações MUST seguir a ordem visual, alinhar sua margem esquerda à de Mais e ser alcançáveis por teclado somente quando expandidas. Recolher com foco numa ação MUST retornar o foco a Mais. Expandir/recolher MUST NOT fechar o painel, apagar a busca ou consumir HOTP.
 
 Configurações MUST permanecer visível como última opção, fora da seção expansível e da lista rolável, separada das demais ações e disponível com Mais recolhido ou expandido. Nenhuma ação MUST ter reticências. A altura MUST crescer quando houver espaço até 480 pontos; nesse limite, a lista OTP MUST reduzir sua viewport e continuar rolável sem ocultar ações ou Configurações.
 
-Bloquear MUST ficar acessível por um cadeado com nome acessível ao lado do título TopOTP, acima da busca, sem duplicação em Mais. Bloquear e Sair MUST funcionar independentemente da janela web. Sair MUST revogar a sessão e encerrar o processo; as ações de gerenciamento MUST direcionar à seção correspondente de uma única janela.
+Bloquear MUST ficar acessível por um botão com cadeado e texto “Bloquear”, com nome acessível, ícone junto ao texto e margens simétricas, alinhado à direita do cabeçalho acima da busca, sem duplicação em Mais. Bloquear e Sair MUST funcionar independentemente da janela web. Sair MUST revogar a sessão e encerrar o processo; as ações de gerenciamento MUST direcionar à seção correspondente de uma única janela.
 
 #### Scenario: Expand and choose an action
 
@@ -118,7 +141,7 @@ Bloquear MUST ficar acessível por um cadeado com nome acessível ao lado do tí
 
 #### Scenario: Lock without a responding management window
 
-- **WHEN** a janela web não responde e o usuário aciona o cadeado no cabeçalho nativo
+- **WHEN** a janela web não responde e o usuário aciona Bloquear no cabeçalho nativo
 - **THEN** a sessão é revogada e o painel deixa de revelar contas e códigos
 
 ### Requirement: Short lived presentation and shared revocation

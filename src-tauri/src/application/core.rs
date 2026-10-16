@@ -34,9 +34,14 @@ pub struct Code {
     pub valid_until: Option<f64>,
     pub server_time: f64,
 }
+/// Native-only presentation; future codes never enter the ordinary web IPC DTO.
+pub struct PresentationCode {
+    pub current: Code,
+    pub next: Option<String>,
+}
 pub struct PresentationSnapshot {
     pub accounts: Vec<AccountSummary>,
-    pub codes: Vec<Code>,
+    pub codes: Vec<PresentationCode>,
 }
 pub struct Inner {
     pub session: Session,
@@ -239,19 +244,28 @@ impl Core {
                 snapshot.accounts.push(record.summary(reference.pinned));
                 let value = if record.kind == OtpKind::Totp {
                     let (code, until) = otp::totp(&record, now)?;
-                    Some((code, Some(until as f64)))
+                    let next = otp::hotp(
+                        record.secret.bytes(),
+                        until / u64::from(record.period),
+                        record.algorithm,
+                        record.digits,
+                    );
+                    Some((code, Some(until as f64), Some(next)))
                 } else {
                     inner
                         .hotp
                         .get(&record.id)
-                        .map(|code| (code.to_string(), None))
+                        .map(|code| (code.to_string(), None, None))
                 };
-                if let Some((code, valid_until)) = value {
-                    snapshot.codes.push(Code {
-                        id: record.id.to_string(),
-                        code,
-                        valid_until,
-                        server_time: now as f64,
+                if let Some((code, valid_until, next)) = value {
+                    snapshot.codes.push(PresentationCode {
+                        current: Code {
+                            id: record.id.to_string(),
+                            code,
+                            valid_until,
+                            server_time: now as f64,
+                        },
+                        next,
                     });
                 }
             }

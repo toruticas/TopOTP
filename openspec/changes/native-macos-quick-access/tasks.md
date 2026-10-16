@@ -97,6 +97,20 @@
 - [x] 14.3 Cobrir expansão/recolhimento, rodapé, teclado, callbacks, estados vazio/uma/muitas contas e retomada no probe nativo sintético; executar testes/checks relevantes.
 - [x] 14.4 Atualizar guias e artefatos, gerar/inspecionar o build e validar atualização normal com helper fixo antes de instalar, preservando dados e rollback.
 
+## 15. Densidade, hierarquia visual e interação por hover
+
+- [x] 15.1 Verificar prazo nativo de Keychain e respeitar a condição do usuário: não acrescentar contorno nem alterar o chaveiro global para oferecer duração por app.
+- [x] 15.2 Compactar linhas/ações, reduzir tamanho/contraste de Mais e alinhar à direita um botão com cadeado e texto Bloquear.
+- [x] 15.3 Remover a instrução permanente de cópia e destacar a linha inteira ao passar o mouse, preservando teclado, feedback e HOTP explícito.
+- [x] 15.4 Exibir o código do próximo período abaixo do TOTP, com texto menor e contraste secundário; calcular na leitura autorizada existente, preservar cópia atual, limpar ao ocultar e não antecipar HOTP.
+- [x] 15.5 Exercitar views/ações/hover/retomada com dados sintéticos, executar checks e documentar limites; gerar/validar atualização com helper fixo antes de instalar, preservando rollback.
+
+## 16. Feedback de cópia e alinhamento dos controles
+
+- [x] 16.1 Substituir a mensagem de cópia por OTP verde por dois segundos, apenas após sucesso autorizado, com restauração, anúncio acessível, renovação segura e limpeza ao ocultar/bloquear.
+- [x] 16.2 Agrupar cadeado/texto no botão Bloquear com margens simétricas; usar Mais em negrito com menor contraste e alinhar as ações expandidas pela mesma margem.
+- [x] 16.3 Validar temporização real/renovação/limpeza, geometria e ações no probe nativo; executar checks e gerar/validar atualização com helper fixo antes de instalar, mantendo rollback.
+
 ## Evidências em andamento
 
 - Base `530bf1c` e bundles anteriores preservados; hashes em `.artifacts/native-quick-access/baseline/baseline.json`.
@@ -131,3 +145,8 @@
 - Novo teste de upgrade no login padrão com clientes sintéticos passou. Build arm64 `37942cdc…` instalado com inspeção/preflight normais aprovados e helper `72e01246…` preservado, sem migração. Versão anterior em `.artifacts/panel-polish/rollback/20261016-145546/TopOTP.app`; recibo `installation.json`, app/DMG/checksum no diretório de artefatos. Metadados dos três cofres preservados; nenhum seed pessoal lido ou reset acionado. Touch ID não foi repetido neste ciclo visual.
 
 - Complemento 14: Mais substituído por accordion no próprio popover; Configurações fica no rodapé como última ação, fora do grupo e sem reticências. O probe AppKit passou em 34 verificações, incluindo expansão/recolhimento, tamanhos reais, rolagem, callbacks de todas as ações, foco em ações/Configurações, retomada em 29 segundos e reset em 30 segundos/nova sessão. Capturas sintéticas em `.artifacts/panel-accordion/`. Passaram 78 testes Rust, um interop e Clippy com features nativas. rustfmt, Prettier e OpenSpec também passaram. Build arm64 `e80baa3e…` instalado após inspeção/preflight normal, DMG verificado e novo teste sintético de upgrade no login aprovados, com o mesmo helper `72e01246…`. Manifestos/journals opacos permaneceram iguais, sem leitura/reset do cofre pessoal; rollback e recibo em `.artifacts/panel-accordion/`. As pendências manuais 7.3/7.4 continuam abertas.
+
+- Complemento 15: verificado que o prazo nativo é do chaveiro inteiro; preferência de duração não adicionada, conforme a condição do usuário, com política de sessão/auth/helper preservados. Linhas de 44 pontos, ações de 24, Mais menor/secundário, botão Bloquear à direita, hover integral e feedback transitório entregues. A informação abaixo do OTP mostra o próximo **código**, conforme a clarificação, calculado no snapshot nativo com a mesma leitura e limpo ao ocultar; cópia atual e HOTP explícito preservados.
+- Passaram 79 testes Rust, um interop e 46 checks AppKit, além de Clippy/rustfmt/Prettier/OpenSpec. Virada, parâmetros, uma leitura autorizada e recusa após lock cobertos no core; hover, prévia, limpeza, callbacks, foco, tamanhos e retomada no probe sintético. Candidato arm64 `5de9a69a…` instalado com helper `72e01246…`, inspeção/preflight normal, DMG e teste sintético de upgrade no login aprovados. Metadados opacos preservados, sem leitura/reset pessoal. Artefatos/rollback/recibo em `.artifacts/compact-panel/`; pendências manuais 7.3/7.4 continuam abertas.
+
+- Complemento 16: cópia confirmada pelo OTP verde por dois segundos, sem mensagem/resize; anúncio não visual preserva acessibilidade. Timer real, renovação, troca de conta, timers antigos e limpeza ao ocultar passaram no probe. Bloquear agrupa ícone/texto com margens simétricas; Mais usa negrito/cor terciária e as ações expandidas compartilham sua margem. Passaram 79 testes Rust, um interop, 56 checks AppKit, Clippy/rustfmt/Prettier/OpenSpec. Build arm64 `3d369abc…` instalado após inspeção, preflight normal, DMG e upgrade sintético no login aprovados; helper `72e01246…` e metadados opacos preservados, sem leitura/reset pessoal. Artefatos/rollback/recibo em `.artifacts/copy-feedback/`. Pendências manuais 7.3/7.4 continuam abertas.
