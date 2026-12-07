@@ -24,6 +24,8 @@ O lease/canal foi exercitado com subprocessos sintéticos simultâneos, término
 
 Nenhum login pessoal foi habilitado, nenhum Keychain pessoal foi acessado e nenhum bundle de distribuição foi gerado. Hotkey físico entre apps, Spotlight no `.app` instalado, ServiceManagement com assinatura ad hoc/aprovação e novo login continuam pendentes no roteiro de `docs/native-verification.md`.
 
+Após o usuário confirmar o merge da [PR #3](https://github.com/toruticas/TopOTP/pull/3) e solicitar a release, `v0.0.2` foi publicada em 07/12/2026 a partir do commit `a4ea154117cce2e5e1065efa36cca62acb05f4e1` da `main`, pela [execução 47845790540](https://github.com/toruticas/TopOTP/actions/runs/47845790540). O pipeline repetiu os 148 testes e inspecionou os bundles Apple Silicon/Intel antes de publicar os dois DMGs e `SHA256SUMS`. A tag, o estado estável/latest e os hashes dos arquivos baixados foram conferidos. Ambos os DMGs passaram também por inspeção independente em montagem somente leitura: versão/bundleVersion `0.0.2`, arquiteturas `arm64`/`x86_64`, mínimo macOS 13, assinatura ad hoc válida e ausência de componentes de automação/Node/Chromium. Nenhum app foi iniciado; as verificações manuais anteriores permanecem pendentes. Hashes e origem estão em `docs/releases/v0.0.2.md`; evidências locais ficam em `.artifacts/releases/v0.0.2/`.
+
 ## Workflow follow-up
 
 - Revisar e arquivar a mudança após aceitar os resultados; verificações manuais nativas pendentes permanecem explicitamente documentadas.
