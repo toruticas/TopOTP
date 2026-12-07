@@ -23,6 +23,9 @@
     "allow-commit-import",
     "allow-cancel-import",
     "allow-export-accounts",
+    "allow-get-launcher-settings",
+    "allow-set-global-shortcut",
+    "allow-set-launch-at-login",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

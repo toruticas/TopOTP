@@ -2,6 +2,10 @@ use ts_rs::TS;
 pub fn source() -> String {
     let cfg = ts_rs::Config::default();
     let declarations = [
+        crate::application::launcher::ShortcutIssue::decl(&cfg),
+        crate::application::launcher::LoginStatus::decl(&cfg),
+        crate::application::launcher::LauncherSettings::decl(&cfg),
+        crate::application::launcher::LauncherError::decl(&cfg),
         crate::application::transfer::TransferProgress::decl(&cfg),
         crate::commands::ExportRequest::decl(&cfg),
         crate::domain::AppError::decl(&cfg),

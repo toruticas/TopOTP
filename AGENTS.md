@@ -31,6 +31,8 @@ Leia nesta ordem:
 - `src/lib/ipc/` centraliza contratos e chamadas tipadas. `src-tauri/src/domain/` não depende de Tauri nem de frameworks Apple.
 - Integração macOS isolada em `src-tauri/src/platform/macos/`. Nenhum backend inseguro é habilitado automaticamente em plataformas não suportadas.
 - O runtime deve operar offline, com assets empacotados e WebKit nativo. Não adicionar servidor, analytics, sincronização em nuvem ou Node/Chromium embarcado nesta mudança.
+- Preferências de invocação são não secretas e independentes da sessão do cofre. Atalho global registra somente a ação de mostrar/focar pelo Rust; não expor APIs genéricas do plugin ao renderer. Início ao entrar usa ServiceManagement/estado real do macOS e exige escolha explícita; nunca habilitar o app pessoal em testes.
+- Instância única precisa de lease exclusivo antes de criar Core/Keychain/tray, além do encaminhamento à janela existente. Manter produção/dev/E2E isolados por usuário/identidade e nunca remover o arquivo de lease durante a vida dos processos.
 
 ## Regras de segurança
 

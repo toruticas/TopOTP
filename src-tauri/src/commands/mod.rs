@@ -166,11 +166,19 @@ pub async fn copy_code(
     core: State<'_, Arc<Core>>,
     epoch: String,
     account_id: String,
+    next: Option<bool>,
 ) -> AppResult<()> {
     client(&window)?;
     let c = core.inner().clone();
     let account_id = id(&account_id)?;
-    background(move || c.copy(&epoch, account_id)).await
+    background(move || {
+        if next.unwrap_or(false) {
+            c.copy_next(&epoch, account_id)
+        } else {
+            c.copy(&epoch, account_id)
+        }
+    })
+    .await
 }
 #[tauri::command]
 pub async fn set_account_order(
@@ -348,4 +356,60 @@ fn export_destination(_app: &tauri::AppHandle) -> AppResult<std::path::PathBuf> 
             .into_path()
             .map_err(|_| AppError::StorageUnavailable)
     }
+}
+
+async fn launcher_background(
+    work: impl FnOnce() -> Result<
+        crate::application::launcher::LauncherSettings,
+        crate::application::launcher::LauncherError,
+    > + Send
+    + 'static,
+) -> Result<
+    crate::application::launcher::LauncherSettings,
+    crate::application::launcher::LauncherError,
+> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| crate::application::launcher::LauncherError::PreferencesUnavailable)?
+}
+
+#[tauri::command]
+pub async fn get_launcher_settings(
+    window: WebviewWindow,
+    launcher: State<'_, crate::application::launcher::Launcher>,
+) -> Result<
+    crate::application::launcher::LauncherSettings,
+    crate::application::launcher::LauncherError,
+> {
+    client(&window).map_err(|_| crate::application::launcher::LauncherError::NotAllowed)?;
+    let launcher = launcher.inner().clone();
+    launcher_background(move || launcher.snapshot()).await
+}
+
+#[tauri::command]
+pub async fn set_global_shortcut(
+    window: WebviewWindow,
+    launcher: State<'_, crate::application::launcher::Launcher>,
+    shortcut: Option<String>,
+) -> Result<
+    crate::application::launcher::LauncherSettings,
+    crate::application::launcher::LauncherError,
+> {
+    client(&window).map_err(|_| crate::application::launcher::LauncherError::NotAllowed)?;
+    let launcher = launcher.inner().clone();
+    launcher_background(move || launcher.set_shortcut(shortcut)).await
+}
+
+#[tauri::command]
+pub async fn set_launch_at_login(
+    window: WebviewWindow,
+    launcher: State<'_, crate::application::launcher::Launcher>,
+    enabled: bool,
+) -> Result<
+    crate::application::launcher::LauncherSettings,
+    crate::application::launcher::LauncherError,
+> {
+    client(&window).map_err(|_| crate::application::launcher::LauncherError::NotAllowed)?;
+    let launcher = launcher.inner().clone();
+    launcher_background(move || launcher.set_login(enabled)).await
 }

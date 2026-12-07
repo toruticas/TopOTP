@@ -2,13 +2,29 @@
 
 Abra TopOTP e clique no ícone na barra de menus. **Desbloquear** abre a autenticação do macOS por Touch ID ou senha. O aplicativo inicia bloqueado; não há senha mestre própria nem conta Apple exigida.
 
-O painel abre imediatamente abaixo do ícone. Clicar fora ou pressionar Escape o oculta. Reabrir em menos de 30 segundos retoma a tela, busca, rolagem, foco, seleções e campos não secretos, enquanto a sessão estiver válida. Senhas, chaves/URIs digitadas e códigos são limpos ao ocultar; códigos atuais retornam após revalidar a sessão. O estado é temporário em memória e descartado ao completar 30 segundos oculto, bloquear ou expirar a sessão.
+## Acesso rápido e início com o macOS
+
+No aplicativo instalado, **Control+Option+Command+T (⌃⌥⌘T)** mostra e foca o painel a partir de outro aplicativo. Acioná-lo com o painel visível mantém a janela aberta; ele não desbloqueia nem copia códigos automaticamente. Você também pode usar Spotlight (Command+Espaço), digitar TopOTP e abrir: se ele já estiver executando, o painel da instância existente aparece. A proteção de instância única impede outro escritor do mesmo cofre; builds de desenvolvimento e de testes usam identidades separadas.
+
+Ao atualizar uma versão antiga, encerre-a pelo menu **Sair** antes de abrir o novo aplicativo. O executável antigo não participa da nova proteção de instância única. Não apague arquivos de lock manualmente enquanto o app estiver em execução.
+
+Abra **Configurações**, inclusive com o cofre bloqueado, para alterar ou desativar o atalho. Clique em **Alterar**, pressione uma letra com pelo menos dois modificadores, incluindo Control ou Command, e salve. Escape cancela a captura sem fechar o painel. **Restaurar padrão** volta a ⌃⌥⌘T. A combinação foi escolhida para reduzir conflitos com atalhos comuns; outros aplicativos/configurações podem usá-la. Se o registro falhar, escolha outra combinação. Um registro bem-sucedido também não consegue detectar todos os atalhos locais dos outros apps.
+
+**Iniciar com o macOS** permite abrir o TopOTP ao entrar na sua sessão, com painel oculto e cofre bloqueado. A opção começa desativada e só muda por sua escolha. O estado vem dos Itens de Início de Sessão do macOS; se houver aprovação pendente, conclua-a em **Ajustes do Sistema → Geral → Itens de Início de Sessão**. Se desativar o item pelo sistema, TopOTP não o reativa automaticamente. O recurso é destinado ao `.app` instalado e assinado; desenvolvimento não configura o login, e os testes usam um estado simulado. As verificações reais de aprovação/novo login estão em [verificação nativa](native-verification.md).
+
+## Contas e códigos
+
+O painel abre imediatamente abaixo do ícone. Clicar fora ou pressionar Escape o oculta. Reabrir em menos de 30 segundos retoma a tela, busca, rolagem, foco, seleções de transferência e campos não secretos, enquanto a sessão estiver válida. O destaque de navegação na lista volta ao primeiro resultado; se o foco estava no próprio cartão, acompanha esse primeiro resultado. Senhas, chaves/URIs digitadas e códigos são limpos ao ocultar; códigos atuais retornam após revalidar a sessão. O estado é temporário em memória e descartado ao completar 30 segundos oculto, bloquear ou expirar a sessão.
 
 Adicione conta manualmente (Base32, TOTP/HOTP e parâmetros) ou escolha URI `otpauth://`, revise a prévia e confirme. Edite por “•••”; deixar “Nova chave” vazia preserva a chave. Exclusão exige confirmação. Busca, estrelas e setas ajudam a organizar as contas. Rótulos são apresentados como texto.
 
 A prévia informa tipo, algoritmo e dígitos, além do período TOTP ou próximo contador HOTP. Se uma exclusão retirar a conta da lista, mas a remoção do segredo ainda não puder ser confirmada no Keychain, o app apresenta um aviso. Bloqueie e desbloqueie para repetir a limpeza pendente; preserve os dados do aplicativo até ela ser concluída.
 
-**Copiar** calcula o TOTP atual. HOTP só avança em **Gerar próximo**; copiar novamente não consome outro contador. O incremento é persistido antes de mostrar o código. Uma interrupção entre persistência e exibição pode pular um código; o contador nunca é revertido. Também não pode ser reduzido trocando o tipo da conta.
+Na busca ou em um cartão focado, use **↑/↓** para mudar a conta destacada e **Enter** para copiar seu código atual. As setas seguem a ordem visível e param nas extremidades; o foco continua na busca para você seguir digitando. O primeiro resultado fica destacado ao abrir/reabrir a lista ou mudar o filtro, inclusive quando houver só uma opção. Tab continua acessando os botões e formulários normalmente.
+
+**Copiar** e Enter calculam o TOTP atual. **Shift+Enter** ou **Shift+clique em Copiar** copiam o próximo código da mesma conta. Para TOTP, ele pertence ao próximo período e só será válido quando esse período começar; o código atual na tela permanece inalterado. Para HOTP, a ação gera e copia um novo código, persistindo o incremento antes da cópia. Shift+Enter também funciona se ainda não houver HOTP emitido; o botão Copiar fica disponível depois da emissão.
+
+HOTP avança somente em **Gerar próximo** ou na cópia explícita do próximo código; navegar, buscar e copiar novamente o código atual não consomem contador. Uma interrupção entre persistência e exibição/cópia pode pular um código; o contador nunca é revertido. Também não pode ser reduzido trocando o tipo da conta.
 
 ## Backups
 

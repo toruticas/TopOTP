@@ -49,3 +49,18 @@ Exportação cria uma avaliação LocalAuthentication nova e consome um recibo n
 - Execução em Intel e macOS 13. Os bundles foram compilados aqui; isso não comprova funcionamento em outro hardware/sistema.
 
 Não arquivar a mudança como totalmente verificada antes de resolver as tarefas de hardware abertas.
+
+## Atalho global, Spotlight e início de sessão
+
+A mudança `add-launcher-integration` acrescenta o padrão ⌃⌥⌘T configurável, exclusão por processo antes do cofre e início via [SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice) no macOS 13+. Essas integrações não iniciam LocalAuthentication e não alteram as evidências de Touch ID acima.
+
+Roteiro manual pendente no `.app` instalado, com contas sintéticas:
+
+- A partir de Finder e outro app, acionar ⌃⌥⌘T: painel ancorado/focado, cofre bloqueado; repetir com o painel visível sem ocultá-lo.
+- Alterar/desativar/restaurar atalho e verificar conflitos locais de outros aplicativos. A falha de registro deve manter o anterior ou informar indisponibilidade; não assumir detecção universal de conflitos.
+- Escolher TopOTP pelo Spotlight com o app em execução e repetir aberturas simultâneas: um processo proprietário/ícone, mesma sessão/cofre e painel visível. Os testes de lease/canal e handoff sintético não substituem a execução pelo Spotlight.
+- Habilitar **Iniciar com o macOS**, verificar o estado em Itens de Início de Sessão e eventual aprovação. Sair/entrar na sessão deve iniciar somente o ícone, com painel oculto e cofre bloqueado. Depois, desabilitar e confirmar que o próximo login não abre o app.
+- Desativar pelo sistema e reabrir Configurações: refletir o estado real sem reativar. Verificar a assinatura ad hoc do `.app`, falhas de registro e alterações ao mover/atualizar o bundle.
+- Confirmar VoiceOver, captura do atalho em layouts diferentes e navegação por Tab/Escape nos ajustes.
+
+Não habilitar o início automático do app pessoal para executar testes automatizados. Dev mantém login indisponível e atalho desativado inicialmente; E2E simula ambos. A execução real de um novo login exige evidência humana separada.

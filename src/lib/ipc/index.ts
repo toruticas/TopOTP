@@ -4,10 +4,16 @@ import type {
   AccountSummary,
   Code,
   ImportPreview,
+  LauncherSettings,
   VaultStatus,
 } from './generated';
 export type * from './generated';
 export const api = {
+  launcherSettings: () => invoke<LauncherSettings>('get_launcher_settings'),
+  setGlobalShortcut: (shortcut: string | null) =>
+    invoke<LauncherSettings>('set_global_shortcut', { shortcut }),
+  setLaunchAtLogin: (enabled: boolean) =>
+    invoke<LauncherSettings>('set_launch_at_login', { enabled }),
   status: () => invoke<VaultStatus>('vault_status'),
   unlock: () => invoke<VaultStatus>('unlock_vault'),
   lock: () => invoke<void>('lock_vault'),
@@ -23,8 +29,8 @@ export const api = {
     invoke<void>('delete_account', { epoch, accountId }),
   next: (epoch: string, accountId: string) =>
     invoke<Code>('generate_hotp', { epoch, accountId }),
-  copy: (epoch: string, accountId: string) =>
-    invoke<void>('copy_code', { epoch, accountId }),
+  copy: (epoch: string, accountId: string, next = false) =>
+    invoke<void>('copy_code', { epoch, accountId, next }),
   order: (epoch: string, ids: string[], pinned: string[]) =>
     invoke<void>('set_account_order', { epoch, ids, pinned }),
   import: (epoch: string) => invoke<ImportPreview>('begin_import', { epoch }),
@@ -70,6 +76,15 @@ export function errorMessage(error: unknown): string {
       ? String(error.code)
       : '';
   const messages: Record<string, string> = {
+    InvalidShortcut:
+      'Escolha uma letra com pelo menos dois modificadores, incluindo Control ou Command. Atalhos reservados do macOS não são aceitos.',
+    ShortcutUnavailable:
+      'Não foi possível ativar esse atalho. Tente outra combinação.',
+    PreferencesUnavailable:
+      'Não foi possível salvar as configurações. Confira o estado atual e tente novamente.',
+    LoginStartupUnavailable:
+      'Não foi possível alterar o início com o macOS. Confira Itens de Início de Sessão nos Ajustes do Sistema.',
+    NotAllowed: 'Esta janela não pode alterar as configurações.',
     Locked: 'O cofre foi bloqueado. Desbloqueie para continuar.',
     Cancelled: 'Operação cancelada.',
     InvalidInput: 'Confira os campos e confirmações.',
