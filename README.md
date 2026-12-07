@@ -13,6 +13,7 @@ Versão deste código: **v0.0.1**, primeira versão estável solicitada. Consult
 - Importação/exportação pela interface: JSON claro e Authenticator v3 criptografado, múltiplas senhas, prévia/seleção e duplicatas preservadas.
 - Sessões limitadas, revogação de operações antigas, commits com recuperação e IPC restrito ao painel local.
 - Painel ancorado abaixo do ícone, com retomada da tela/busca/rolagem/formulários não secretos ao reabrir em menos de 30 segundos.
+- Atalho global configurável (⌃⌥⌘T por padrão), Configurações acessíveis bloqueado e opção de iniciar ao entrar no macOS. Aberturas pelo Spotlight/segunda execução trazem a instância existente; dev/E2E ficam separados.
 
 Importação/exportação verificadas contra as funções originais de [Authenticator-Extension/Authenticator](https://github.com/Authenticator-Extension/Authenticator) no commit fixado: JSON claro/v3, códigos TOTP, parâmetros e próximo contador HOTP. Testes E2E exercitam ambos os formatos pelo app, com adaptadores nativos sintéticos. A extensão completa no navegador ainda não foi testada. Veja [detalhes e diferenças de formato](docs/upstream-compatibility.md).
 

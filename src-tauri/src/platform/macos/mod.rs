@@ -3,7 +3,9 @@ pub const BUNDLE_IDENTIFIER: &str = "com.rafaelmariano.topotp";
 pub mod auth;
 pub mod clipboard;
 pub mod events;
+pub mod instance;
 pub mod keychain;
+pub mod launcher;
 pub mod panel;
 
 #[cfg(feature = "native-probe")]

@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue';
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onBeforeUnmount,
+  ref,
+  watch,
+} from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
   api,
@@ -14,11 +21,15 @@ import {
 import AccountForm from '../features/accounts/AccountForm.vue';
 import ImportForm from '../features/transfer/ImportForm.vue';
 import ExportForm from '../features/transfer/ExportForm.vue';
+import LauncherSettingsForm from '../features/settings/LauncherSettingsForm.vue';
 const status = ref<VaultStatus>({ phase: 'locked', epoch: '0' });
 const accounts = ref<AccountSummary[]>([]);
 const codes = ref<Code[]>([]);
 const search = ref('');
+const selectedAccountId = ref<string | null>(null);
 const view = ref<'list' | 'account' | 'import' | 'export'>('list');
+const settingsOpen = ref(false);
+const settingsForm = ref<InstanceType<typeof LauncherSettingsForm>>();
 const editing = ref<AccountSummary | null>(null);
 const preview = ref<ImportPreview | null>(null);
 const busy = ref(false);
@@ -28,6 +39,7 @@ const progress = ref('');
 const visible = ref(true);
 const restoring = ref(false);
 const panelElement = ref<HTMLElement>();
+const searchElement = ref<HTMLInputElement>();
 const accountForm = ref<InstanceType<typeof AccountForm>>();
 const importForm = ref<InstanceType<typeof ImportForm>>();
 const exportForm = ref<InstanceType<typeof ExportForm>>();
@@ -53,6 +65,92 @@ const filtered = computed(() =>
     )
     .sort((a, b) => Number(b.pinned) - Number(a.pinned)),
 );
+const selectedAccount = computed(() =>
+  filtered.value.find((account) => account.id === selectedAccountId.value),
+);
+function resetSelection() {
+  selectedAccountId.value = filtered.value[0]?.id ?? null;
+}
+function selectedCard() {
+  return selectedAccountId.value
+    ? document.getElementById(`account-card-${selectedAccountId.value}`)
+    : null;
+}
+watch(search, resetSelection, { flush: 'sync' });
+watch(
+  filtered,
+  (list) => {
+    if (!list.some((account) => account.id === selectedAccountId.value))
+      resetSelection();
+  },
+  { flush: 'sync' },
+);
+watch([view, () => status.value.phase], async () => {
+  if (view.value !== 'list' || status.value.phase !== 'unlocked') return;
+  resetSelection();
+  await nextTick();
+  if (
+    visible.value &&
+    !restoring.value &&
+    !settingsOpen.value &&
+    view.value === 'list'
+  )
+    searchElement.value?.focus({ preventScroll: true });
+});
+function onKeydown(event: KeyboardEvent) {
+  interact();
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    status.value.phase !== 'unlocked' ||
+    view.value !== 'list' ||
+    settingsOpen.value ||
+    !visible.value ||
+    restoring.value ||
+    busy.value ||
+    !(event.target instanceof HTMLElement)
+  )
+    return;
+  const fromSearch = event.target === searchElement.value;
+  if (!fromSearch && !event.target.matches('.account-card')) return;
+  const account = selectedAccount.value;
+  if (!account) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const index = filtered.value.findIndex((item) => item.id === account.id);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const nextIndex = Math.max(
+      0,
+      Math.min(filtered.value.length - 1, index + delta),
+    );
+    selectedAccountId.value = filtered.value[nextIndex]!.id;
+    const selected = selectedAccountId.value;
+    void nextTick(() => {
+      if (
+        !visible.value ||
+        restoring.value ||
+        view.value !== 'list' ||
+        selectedAccountId.value !== selected
+      )
+        return;
+      const card = selectedCard();
+      if (!fromSearch) card?.focus({ preventScroll: true });
+      card?.scrollIntoView?.({ block: 'nearest' });
+    });
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    if (!event.repeat && (event.shiftKey || codeFor(account.id)))
+      void copy(account.id, event.shiftKey);
+  }
+}
+function onCopyKeydown(event: KeyboardEvent) {
+  if (event.repeat || event.isComposing || event.keyCode === 229)
+    event.preventDefault();
+}
 function clear() {
   if (resumeTimer) clearTimeout(resumeTimer);
   resumeTimer = undefined;
@@ -62,6 +160,7 @@ function clear() {
   savedFocus = null;
   generation++;
   accounts.value = [];
+  selectedAccountId.value = null;
   codes.value = [];
   search.value = '';
   editing.value = null;
@@ -93,7 +192,9 @@ function hidePresentation() {
   accountForm.value?.clearSensitive();
   importForm.value?.clearSensitive();
   exportForm.value?.clearSensitive();
+  settingsForm.value?.cancelCapture();
   visible.value = false;
+  resetSelection();
   codes.value = [];
   if (status.value.phase !== 'unlocked') {
     clear();
@@ -119,6 +220,7 @@ async function showPresentation() {
   if (!resume) clear();
   try {
     await sync();
+    if (settingsOpen.value) await settingsForm.value?.refresh();
     if (request !== visibilityGeneration || disposed) return;
     const restored =
       resume &&
@@ -127,13 +229,19 @@ async function showPresentation() {
     hiddenAt = null;
     hiddenEpoch = null;
     savedFocus = null;
+    resetSelection();
     restoring.value = false;
     await nextTick();
     if (request !== visibilityGeneration || disposed) return;
     const element = document.scrollingElement ?? document.documentElement;
     element.scrollTop = restored ? scroll.top : 0;
     element.scrollLeft = restored ? scroll.left : 0;
-    if (restored && focus?.isConnected) focus.focus({ preventScroll: true });
+    if (restored && focus?.isConnected) {
+      const target = focus.matches('.account-card') ? selectedCard() : focus;
+      target?.focus({ preventScroll: true });
+    } else if (!settingsOpen.value && view.value === 'list') {
+      searchElement.value?.focus({ preventScroll: true });
+    }
   } catch {
     if (request !== visibilityGeneration || disposed) return;
     clear();
@@ -213,6 +321,19 @@ function interact() {
   if (status.value.phase === 'unlocked' && visible.value)
     void api.interact(status.value.epoch).catch(() => {});
 }
+function openSettings() {
+  accountForm.value?.clearSensitive();
+  importForm.value?.clearSensitive();
+  exportForm.value?.clearSensitive();
+  settingsOpen.value = true;
+}
+async function closeSettings() {
+  settingsOpen.value = false;
+  resetSelection();
+  await nextTick();
+  if (view.value === 'list' && status.value.phase === 'unlocked')
+    searchElement.value?.focus({ preventScroll: true });
+}
 function edit(account: AccountSummary | null) {
   editing.value = account;
   view.value = 'account';
@@ -268,10 +389,18 @@ async function next(id: string) {
     if (current()) await refresh();
   });
 }
-async function copy(id: string) {
+async function copy(id: string, nextCode = false) {
+  const account = accounts.value.find((item) => item.id === id);
   await action(async (current) => {
-    await api.copy(status.value.epoch, id);
-    if (current()) notice.value = 'Código copiado. Limpeza automática em 30 s.';
+    await api.copy(status.value.epoch, id, nextCode);
+    if (current()) {
+      notice.value = nextCode
+        ? account?.kind === 'totp'
+          ? 'Código do próximo período copiado. Limpeza automática em 30 s.'
+          : 'Próximo código HOTP gerado e copiado. Limpeza automática em 30 s.'
+        : 'Código copiado. Limpeza automática em 30 s.';
+      if (nextCode && account?.kind === 'hotp') await refresh();
+    }
   });
 }
 async function pin(account: AccountSummary) {
@@ -464,7 +593,7 @@ onBeforeUnmount(() => {
     ref="panelElement"
     class="panel"
     @pointerdown="interact"
-    @keydown="interact"
+    @keydown="onKeydown"
     @keydown.esc.prevent="api.hide()"
   >
     <header>
@@ -472,165 +601,215 @@ onBeforeUnmount(() => {
         <img src="../assets/icon.svg" width="28" height="28" alt="" />
         <h1>TopOTP</h1>
       </div>
-      <button
-        v-if="status.phase === 'unlocked'"
-        class="compact"
-        aria-label="Bloquear cofre"
-        @click="lock"
-      >
-        Bloquear</button
-      ><span v-else class="hint">2FA no seu Mac</span>
+      <div class="header-actions">
+        <button class="compact" :disabled="busy" @click="openSettings">
+          Configurações
+        </button>
+        <button
+          v-if="status.phase === 'unlocked'"
+          class="compact"
+          aria-label="Bloquear cofre"
+          @click="lock"
+        >
+          Bloquear</button
+        ><span v-else class="hint">2FA no seu Mac</span>
+      </div>
     </header>
     <p v-if="error" class="message error" role="alert">{{ error }}</p>
     <p v-if="notice" class="message" role="status">{{ notice }}</p>
-    <section
-      v-if="status.phase !== 'unlocked'"
-      class="locked"
-      aria-labelledby="vault-heading"
-    >
-      <div class="vault-mark" aria-hidden="true">◇</div>
-      <h2 id="vault-heading">Seu cofre, protegido</h2>
-      <p>Seus códigos, a um toque de distância.</p>
-      <button
-        class="primary"
-        :disabled="busy || status.phase === 'unlocking'"
-        @click="unlock"
+    <LauncherSettingsForm
+      v-if="settingsOpen"
+      ref="settingsForm"
+      @close="closeSettings"
+    />
+    <div v-show="!settingsOpen">
+      <section
+        v-if="status.phase !== 'unlocked'"
+        class="locked"
+        aria-labelledby="vault-heading"
       >
-        {{ status.phase === 'unlocking' ? 'Autenticando…' : 'Desbloquear' }}
-      </button>
-      <p class="hint">Touch ID ou senha do macOS</p>
-      <p class="privacy">Chaves guardadas no Keychain. Sempre local.</p>
-    </section>
-    <template v-else-if="view === 'list'">
-      <label class="search"
-        ><span class="sr-only">Buscar contas</span
-        ><input
-          v-model="search"
-          type="search"
-          placeholder="Buscar contas…"
-          autocomplete="off"
-      /></label>
-      <section v-if="!accounts.length" class="empty">
-        <h2>Seu primeiro código</h2>
-        <p>Adicione uma chave ou importe seu backup do Authenticator.</p>
-        <button class="primary" :disabled="busy" @click="edit(null)">
-          Adicionar conta
+        <div class="vault-mark" aria-hidden="true">◇</div>
+        <h2 id="vault-heading">Seu cofre, protegido</h2>
+        <p>Seus códigos, a um toque de distância.</p>
+        <button
+          class="primary"
+          :disabled="busy || status.phase === 'unlocking'"
+          @click="unlock"
+        >
+          {{ status.phase === 'unlocking' ? 'Autenticando…' : 'Desbloquear' }}
         </button>
+        <p class="hint">Touch ID ou senha do macOS</p>
+        <p class="privacy">Chaves guardadas no Keychain. Sempre local.</p>
       </section>
-      <p v-else-if="!filtered.length" class="hint">Nenhuma conta encontrada.</p>
-      <article
-        v-for="account in filtered"
-        :key="account.id"
-        class="account-card"
-      >
-        <div class="account-top">
-          <div class="account-label">
-            <strong>{{ account.issuer || account.account }}</strong
-            ><span>{{
-              account.issuer ? account.account : account.kind.toUpperCase()
-            }}</span>
-          </div>
-          <button
-            class="icon-button"
-            :aria-label="`${account.pinned ? 'Desafixar' : 'Fixar'} ${account.account}`"
-            :aria-pressed="account.pinned"
-            :disabled="busy"
-            @click="pin(account)"
-          >
-            {{ account.pinned ? '★' : '☆' }}</button
-          ><button
-            class="icon-button"
-            :aria-label="`Editar ${account.account}`"
-            :disabled="busy"
-            @click="edit(account)"
-          >
-            •••
+      <template v-else-if="view === 'list'">
+        <label class="search"
+          ><span class="sr-only">Buscar contas</span
+          ><input
+            ref="searchElement"
+            v-model="search"
+            type="search"
+            placeholder="Buscar contas…"
+            autocomplete="off"
+            aria-describedby="account-navigation-help account-selection"
+        /></label>
+        <p id="account-navigation-help" class="hint navigation-help">
+          ↑ ↓ para navegar · Enter para copiar · Shift+Enter para o próximo
+          código
+        </p>
+        <p
+          id="account-selection"
+          class="sr-only"
+          role="status"
+          aria-atomic="true"
+        >
+          <template v-if="selectedAccount">
+            Conta selecionada: {{ selectedAccount.issuer }}
+            {{ selectedAccount.account }}.
+            {{ filtered.findIndex((a) => a.id === selectedAccountId) + 1 }} de
+            {{ filtered.length }}.
+          </template>
+        </p>
+        <section v-if="!accounts.length" class="empty">
+          <h2>Seu primeiro código</h2>
+          <p>Adicione uma chave ou importe seu backup do Authenticator.</p>
+          <button class="primary" :disabled="busy" @click="edit(null)">
+            Adicionar conta
           </button>
-        </div>
-        <div class="code-row">
+        </section>
+        <p v-else-if="!filtered.length" class="hint">
+          Nenhuma conta encontrada.
+        </p>
+        <article
+          v-for="account in filtered"
+          :id="`account-card-${account.id}`"
+          :key="account.id"
+          class="account-card"
+          :class="{ selected: selectedAccountId === account.id }"
+          :tabindex="selectedAccountId === account.id ? 0 : -1"
+          :aria-label="`${account.issuer} ${account.account}${selectedAccountId === account.id ? ', selecionada para copiar' : ''}`"
+          aria-describedby="account-navigation-help"
+          @focus.self="selectedAccountId = account.id"
+        >
           <span
-            class="code"
-            :aria-label="codeFor(account.id)?.code ?? 'Gere um código'"
-            >{{ grouped(account.id) }}</span
-          ><span
-            v-if="account.kind === 'totp'"
-            class="countdown"
-            :aria-label="`${remaining(account.id) ?? 0} segundos restantes`"
-            >{{ remaining(account.id) ?? 0 }} s</span
-          ><span v-else class="hint">HOTP</span>
-        </div>
-        <div class="account-actions">
-          <button
-            :disabled="busy || !codeFor(account.id)"
-            @click="copy(account.id)"
+            v-if="selectedAccountId === account.id"
+            class="selection-marker"
+            aria-hidden="true"
+            >›</span
           >
-            Copiar</button
-          ><button
-            v-if="account.kind === 'hotp'"
-            :disabled="busy"
-            @click="next(account.id)"
-          >
-            Gerar próximo
-          </button>
-          <div class="order-actions">
+          <div class="account-top">
+            <div class="account-label">
+              <strong>{{ account.issuer || account.account }}</strong
+              ><span>{{
+                account.issuer ? account.account : account.kind.toUpperCase()
+              }}</span>
+            </div>
             <button
               class="icon-button"
-              :disabled="busy || accounts[0]?.id === account.id"
-              :aria-label="`Mover ${account.account} para cima`"
-              @click="move(account.id, -1)"
+              :aria-label="`${account.pinned ? 'Desafixar' : 'Fixar'} ${account.account}`"
+              :aria-pressed="account.pinned"
+              :disabled="busy"
+              @click="pin(account)"
             >
-              ↑</button
+              {{ account.pinned ? '★' : '☆' }}</button
             ><button
               class="icon-button"
-              :disabled="busy || accounts.at(-1)?.id === account.id"
-              :aria-label="`Mover ${account.account} para baixo`"
-              @click="move(account.id, 1)"
+              :aria-label="`Editar ${account.account}`"
+              :disabled="busy"
+              @click="edit(account)"
             >
-              ↓
+              •••
             </button>
           </div>
-        </div>
-      </article>
-      <footer>
-        <button v-if="accounts.length" :disabled="busy" @click="edit(null)">
-          + Conta</button
-        ><button :disabled="busy" @click="beginImport">Importar</button
-        ><button :disabled="busy || !accounts.length" @click="view = 'export'">
-          Exportar
-        </button>
-      </footer>
-    </template>
-    <AccountForm
-      v-else-if="view === 'account'"
-      ref="accountForm"
-      :account="editing"
-      :busy="busy"
-      @save="save"
-      @uri="saveUri"
-      @cancel="
-        view = 'list';
-        editing = null;
-      "
-      @delete="remove"
-    />
-    <ImportForm
-      v-else-if="view === 'import' && preview"
-      ref="importForm"
-      :key="JSON.stringify(preview.rows.map((r) => [r.sourceId, r.issue]))"
-      :preview="preview"
-      :progress="progress"
-      :busy="busy"
-      @passwords="passwords"
-      @commit="commit"
-      @cancel="cancelImport"
-    />
-    <ExportForm
-      v-else-if="view === 'export'"
-      ref="exportForm"
-      :accounts="accounts"
-      :busy="busy"
-      @export="exportBackup"
-      @cancel="view = 'list'"
-    />
+          <div class="code-row">
+            <span
+              class="code"
+              :aria-label="codeFor(account.id)?.code ?? 'Gere um código'"
+              >{{ grouped(account.id) }}</span
+            ><span
+              v-if="account.kind === 'totp'"
+              class="countdown"
+              :aria-label="`${remaining(account.id) ?? 0} segundos restantes`"
+              >{{ remaining(account.id) ?? 0 }} s</span
+            ><span v-else class="hint">HOTP</span>
+          </div>
+          <div class="account-actions">
+            <button
+              :disabled="busy || !codeFor(account.id)"
+              title="Copiar código atual. Shift+clique copia o próximo código."
+              @keydown.enter="onCopyKeydown"
+              @click="copy(account.id, $event.shiftKey)"
+            >
+              Copiar</button
+            ><button
+              v-if="account.kind === 'hotp'"
+              :disabled="busy"
+              @click="next(account.id)"
+            >
+              Gerar próximo
+            </button>
+            <div class="order-actions">
+              <button
+                class="icon-button"
+                :disabled="busy || accounts[0]?.id === account.id"
+                :aria-label="`Mover ${account.account} para cima`"
+                @click="move(account.id, -1)"
+              >
+                ↑</button
+              ><button
+                class="icon-button"
+                :disabled="busy || accounts.at(-1)?.id === account.id"
+                :aria-label="`Mover ${account.account} para baixo`"
+                @click="move(account.id, 1)"
+              >
+                ↓
+              </button>
+            </div>
+          </div>
+        </article>
+        <footer>
+          <button v-if="accounts.length" :disabled="busy" @click="edit(null)">
+            + Conta</button
+          ><button :disabled="busy" @click="beginImport">Importar</button
+          ><button
+            :disabled="busy || !accounts.length"
+            @click="view = 'export'"
+          >
+            Exportar
+          </button>
+        </footer>
+      </template>
+      <AccountForm
+        v-else-if="view === 'account'"
+        ref="accountForm"
+        :account="editing"
+        :busy="busy"
+        @save="save"
+        @uri="saveUri"
+        @cancel="
+          view = 'list';
+          editing = null;
+        "
+        @delete="remove"
+      />
+      <ImportForm
+        v-else-if="view === 'import' && preview"
+        ref="importForm"
+        :key="JSON.stringify(preview.rows.map((r) => [r.sourceId, r.issue]))"
+        :preview="preview"
+        :progress="progress"
+        :busy="busy"
+        @passwords="passwords"
+        @commit="commit"
+        @cancel="cancelImport"
+      />
+      <ExportForm
+        v-else-if="view === 'export'"
+        ref="exportForm"
+        :accounts="accounts"
+        :busy="busy"
+        @export="exportBackup"
+        @cancel="view = 'list'"
+      />
+    </div>
   </main>
 </template>

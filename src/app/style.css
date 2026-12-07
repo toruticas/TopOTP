@@ -83,6 +83,23 @@ header {
   justify-content: flex-start;
   gap: 9px;
 }
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-actions .hint {
+  display: none;
+}
+.launcher-settings p,
+.launcher-settings h3 {
+  margin: 0;
+}
+.launcher-settings .settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 h1 {
   margin: 0;
   font-size: 19px;
@@ -141,12 +158,30 @@ small {
   display: block;
   margin-bottom: 14px;
 }
+.navigation-help {
+  margin: -4px 0 14px;
+  line-height: 1.6;
+}
 .account-card {
+  position: relative;
+  scroll-margin-block: 12px 76px;
   background: #1c2330;
   border: 1px solid #2d384b;
   border-radius: 12px;
   padding: 13px;
   margin-bottom: 10px;
+}
+.account-card.selected {
+  border-color: #a7c7ff;
+  box-shadow: inset 3px 0 #a7c7ff;
+}
+.selection-marker {
+  position: absolute;
+  left: 3px;
+  top: 10px;
+  color: #c9dcff;
+  font-size: 20px;
+  line-height: 1;
 }
 .account-label {
   min-width: 0;

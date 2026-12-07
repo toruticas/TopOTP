@@ -156,25 +156,35 @@ impl Core {
         epoch: &str,
         work: impl FnOnce(&mut Inner) -> AppResult<T>,
     ) -> AppResult<T> {
-        let revocation = self.revocation.load(Ordering::SeqCst);
-        let epoch = epoch.parse().map_err(|_| AppError::Locked)?;
-        let mut inner = self.guard()?;
+        self.authorized_with_effect(epoch, work, |_, result| Ok(result))
+    }
+    fn check_authorization(&self, inner: &mut Inner, epoch: u64, revocation: u64) -> AppResult<()> {
         if inner.session.expired(self.now()) {
-            self.revoke(&mut inner);
+            self.revoke(inner);
         }
         inner.session.check(epoch, self.now())?;
         if revocation != self.revocation.load(Ordering::SeqCst) {
+            self.revoke(inner);
             return Err(AppError::Locked);
         }
+        Ok(())
+    }
+    fn authorized_with_effect<T, U>(
+        &self,
+        epoch: &str,
+        work: impl FnOnce(&mut Inner) -> AppResult<T>,
+        effect: impl FnOnce(&mut Inner, T) -> AppResult<U>,
+    ) -> AppResult<U> {
+        let revocation = self.revocation.load(Ordering::SeqCst);
+        let epoch = epoch.parse().map_err(|_| AppError::Locked)?;
+        let mut inner = self.guard()?;
+        self.check_authorization(&mut inner, epoch, revocation)?;
         let result = work(&mut inner)?;
         // Commits are serialized with lock. Duration expiration is checked again
-        // before disclosure; a committed HOTP increment is never rolled back.
-        if inner.session.expired(self.now()) || revocation != self.revocation.load(Ordering::SeqCst)
-        {
-            self.revoke(&mut inner);
-            return Err(AppError::Locked);
-        }
-        inner.session.check(epoch, self.now())?;
+        // before effects/disclosure; a committed HOTP increment is never rolled back.
+        self.check_authorization(&mut inner, epoch, revocation)?;
+        let result = effect(&mut inner, result)?;
+        self.check_authorization(&mut inner, epoch, revocation)?;
         Ok(result)
     }
     pub fn interact(&self, epoch: &str) -> AppResult<()> {
@@ -253,21 +263,50 @@ impl Core {
         })
     }
     pub fn copy(&self, epoch: &str, id: Uuid) -> AppResult<()> {
-        self.authorized(epoch, |i| {
-            let record = i.vault.record(id)?;
-            let code = match record.kind {
-                OtpKind::Totp => Zeroizing::new(otp::totp(&record, self.clock.unix_seconds())?.0),
-                OtpKind::Hotp => Zeroizing::new(
-                    i.hotp
+        self.copy_code(epoch, id, false)
+    }
+    pub fn copy_next(&self, epoch: &str, id: Uuid) -> AppResult<()> {
+        self.copy_code(epoch, id, true)
+    }
+    fn copy_code(&self, epoch: &str, id: Uuid, next: bool) -> AppResult<()> {
+        self.authorized_with_effect(
+            epoch,
+            |i| {
+                let record = i.vault.record(id)?;
+                let code = match record.kind {
+                    OtpKind::Totp if next => {
+                        let counter = (self.clock.unix_seconds() / u64::from(record.period))
+                            .checked_add(1)
+                            .ok_or_else(|| AppError::invalid("time"))?;
+                        Zeroizing::new(otp::hotp(
+                            record.secret.bytes(),
+                            counter,
+                            record.algorithm,
+                            record.digits,
+                        ))
+                    }
+                    OtpKind::Totp => {
+                        Zeroizing::new(otp::totp(&record, self.clock.unix_seconds())?.0)
+                    }
+                    OtpKind::Hotp if next => {
+                        let code = Zeroizing::new(i.vault.consume_hotp(id)?);
+                        i.hotp.insert(id, code.clone());
+                        code
+                    }
+                    OtpKind::Hotp => i
+                        .hotp
                         .get(&id)
                         .ok_or_else(|| AppError::invalid("generateFirst"))?
-                        .to_string(),
-                ),
-            };
-            let identity = self.clipboard.copy(&code)?;
-            i.clipboard = Some((identity, self.now()));
-            Ok(())
-        })
+                        .clone(),
+                };
+                Ok(code)
+            },
+            |i, code| {
+                let identity = self.clipboard.copy(&code)?;
+                i.clipboard = Some((identity, self.now()));
+                Ok(())
+            },
+        )
     }
     pub fn dialog(&self) -> DialogGuard<'_> {
         self.dialogs.fetch_add(1, Ordering::SeqCst);
@@ -302,5 +341,30 @@ impl Clock for SystemClock {
     }
     fn elapsed(&self) -> Duration {
         self.0.elapsed()
+    }
+}
+
+#[cfg(test)]
+mod authorization_tests {
+    use super::*;
+    use crate::application::core_tests::Fixture;
+
+    #[test]
+    fn stale_queued_authorization_cannot_revoke_a_new_session() {
+        let f = Fixture::new();
+        let old_epoch = f.unlock().parse().unwrap();
+        let old_revocation = f.core.interruption_generation();
+        f.core.lock();
+        let current_epoch = f.unlock().parse().unwrap();
+
+        // Reproduce a queued request whose snapshot predates lock and unlock.
+        let mut inner = f.core.guard().unwrap();
+        assert!(matches!(
+            f.core
+                .check_authorization(&mut inner, old_epoch, old_revocation),
+            Err(AppError::Locked)
+        ));
+        inner.session.check(current_epoch, f.core.now()).unwrap();
+        assert_eq!(inner.session.phase, Phase::Unlocked);
     }
 }

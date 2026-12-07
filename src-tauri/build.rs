@@ -19,6 +19,9 @@ fn main() {
             "commit_import",
             "cancel_import",
             "export_accounts",
+            "get_launcher_settings",
+            "set_global_shortcut",
+            "set_launch_at_login",
         ]),
     ))
     .expect("Tauri build configuration invalid");

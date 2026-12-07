@@ -25,22 +25,39 @@ fn hidden(app: &tauri::AppHandle) {
     }
 }
 fn show(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("panel") {
-        if let Some(tray) = app.tray_by_id("topotp") {
-            position(&window, &tray);
-        }
-        app.state::<Arc<Core>>().visibility(true);
-        let _ = window.show();
-        let _ = window.set_focus();
-        let _ = window.emit("panel-shown", ());
+    if app
+        .state::<platform::macos::instance::OpenRequests>()
+        .request()
+    {
+        show_ready(app);
     }
+}
+fn show_ready(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("panel") {
+            // Invoking an already visible panel only focuses it. Sending a
+            // second panel-shown would restart frontend restoration.
+            if window.is_visible().unwrap_or(false) {
+                let _ = window.set_focus();
+                return;
+            }
+            if let Some(tray) = handle.tray_by_id("topotp") {
+                position(&window, &tray);
+            }
+            handle.state::<Arc<Core>>().visibility(true);
+            let _ = window.show();
+            let _ = window.set_focus();
+            let _ = window.emit("panel-shown", ());
+        }
+    });
 }
 fn position(window: &tauri::WebviewWindow, tray: &TrayIcon) {
     let _ = platform::macos::panel::position(window, tray);
 }
 pub fn run() {
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .manage(platform::macos::instance::OpenRequests::default())
         .plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
@@ -50,19 +67,29 @@ pub fn run() {
             if app.config().identifier != "com.rafaelmariano.topotp.e2e" {
                 return Err("e2e requires tauri.e2e.conf.json".into());
             }
+            let data_root = app.path().app_data_dir()?;
+            let handle = app.handle().clone();
+            match platform::macos::instance::claim(&data_root, move || show(&handle))? {
+                platform::macos::instance::Claim::Owner(lease) => {
+                    app.manage(lease);
+                }
+                platform::macos::instance::Claim::Forwarded => {
+                    // The owner acknowledged the request; this process must
+                    // exit before initializing its own vault or tray.
+                    std::process::exit(0);
+                }
+            }
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             #[cfg(not(feature = "e2e"))]
             let core = Arc::new(Core::new(
                 Box::new(platform::macos::keychain::Keychain::new(
                     platform::macos::keychain_service().into(),
                 )?),
-                application::vault::DiskIndex::new(app.path().app_data_dir()?.join(
-                    if cfg!(debug_assertions) {
-                        "dev"
-                    } else {
-                        "vault"
-                    },
-                ))?,
+                application::vault::DiskIndex::new(data_root.join(if cfg!(debug_assertions) {
+                    "dev"
+                } else {
+                    "vault"
+                }))?,
                 Arc::new(platform::macos::auth::NativeAuthenticator::new()),
                 Arc::new(platform::macos::clipboard::NativeClipboard),
                 Arc::new(application::core::SystemClock::default()),
@@ -136,6 +163,28 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            #[cfg(not(feature = "e2e"))]
+            {
+                use tauri_plugin_global_shortcut::ShortcutState;
+                // A failed native manager leaves settings usable and the
+                // shortcut inactive; it must not prevent vault startup.
+                let _ = app.handle().plugin(
+                    tauri_plugin_global_shortcut::Builder::new()
+                        .with_handler(|app, _, event| {
+                            if event.state() == ShortcutState::Pressed {
+                                show(app);
+                            }
+                        })
+                        .build(),
+                );
+            }
+            app.manage(platform::macos::launcher::build(app.handle(), data_root));
+            if app
+                .state::<platform::macos::instance::OpenRequests>()
+                .mark_ready()
+            {
+                show_ready(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -166,7 +215,10 @@ pub fn run() {
             commands::provide_import_passwords,
             commands::commit_import,
             commands::cancel_import,
-            commands::export_accounts
+            commands::export_accounts,
+            commands::get_launcher_settings,
+            commands::set_global_shortcut,
+            commands::set_launch_at_login
         ])
         .build(tauri::generate_context!())
         .expect("TopOTP could not start");

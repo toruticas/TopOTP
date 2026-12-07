@@ -1,4 +1,5 @@
 import { browser, $, $$, expect } from '@wdio/globals';
+import { Key } from 'webdriverio';
 import {
   readFile,
   writeFile,
@@ -75,6 +76,52 @@ async function waitForReady(selector) {
   );
 }
 
+async function pressShiftEnter(expectedAccount) {
+  // Embedded provider 1.5.0 omits modifier flags for special keys, including
+  // Enter. Dispatch the complete DOM event, as the provider itself does.
+  const dispatch = () =>
+    browser.execute((account) => {
+      if (account) {
+        const main = document.querySelector('main');
+        const search = document.querySelector('input[type=search]');
+        const selected = document.querySelector('.account-card.selected');
+        if (
+          !main ||
+          getComputedStyle(main).display === 'none' ||
+          document.activeElement !== search ||
+          !selected?.textContent.includes(account) ||
+          selected.querySelector('.account-top button:disabled')
+        )
+          return false;
+      }
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        code: 'Enter',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, expectedAccount);
+  if (!expectedAccount) {
+    await dispatch();
+    return;
+  }
+  // A host focus change can hide the panel between automation commands.
+  // Retry only preparation, never an accepted HOTP-consuming key press.
+  await waitForPanel(async () => {
+    const search = await $('input[type=search]');
+    const selected = await browser.execute(
+      () => document.querySelector('.account-card.selected')?.textContent ?? '',
+    );
+    if (!selected.includes(expectedAccount))
+      await search.setValue(expectedAccount);
+    await search.click();
+    return dispatch();
+  }, `Shift+Enter deve ser aceito para ${expectedAccount}.`);
+}
+
 async function presentation() {
   return browser.executeAsync((done) => {
     const invoke = globalThis.__TAURI_INTERNALS__.invoke;
@@ -85,6 +132,14 @@ async function presentation() {
         codes: await invoke('get_totp_codes', { epoch }),
       };
     })().then(done, (error) => done({ error: error.code }));
+  });
+}
+
+async function launcherSettings() {
+  return browser.executeAsync((done) => {
+    globalThis.__TAURI_INTERNALS__
+      .invoke('get_launcher_settings')
+      .then(done, (error) => done({ error: error.code }));
   });
 }
 
@@ -252,6 +307,86 @@ describe('TopOTP transfer interoperability with synthetic native adapters', () =
     await waitForReady('button=Adicionar conta');
   });
 
+  it('configures invocation and login while locked without unlocking the vault', async () => {
+    await $('button=Bloquear').click();
+    await waitForReady('button=Desbloquear');
+    await $('button=Configurações').click();
+    await waitForReady('h2=Configurações');
+    assert.equal((await $$('.account-card')).length, 0);
+    const initial = await launcherSettings();
+    assert.equal(initial.globalShortcut, 'Control+Alt+Super+KeyT');
+    assert.equal(initial.shortcutActive, true);
+    assert.equal(initial.launchAtLogin, 'disabled');
+
+    await $('button=Alterar').click();
+    await browser.execute(() => {
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'y',
+          code: 'KeyY',
+          ctrlKey: true,
+          altKey: true,
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await $('button=Salvar atalho').click();
+    await waitForPanel(
+      async () =>
+        (await launcherSettings()).globalShortcut === 'Control+Alt+Super+KeyY',
+      'O atalho deve ser confirmado pelo backend.',
+    );
+    await waitForReady('button=Desativar atalho');
+    await $('button=Desativar atalho').click();
+    await waitForPanel(
+      async () => (await launcherSettings()).globalShortcut === null,
+      'O atalho deve ser removido.',
+    );
+    await waitForReady('button=Restaurar padrão');
+    await $('button=Restaurar padrão').click();
+    await waitForPanel(
+      async () =>
+        (await launcherSettings()).globalShortcut === initial.globalShortcut,
+      'O padrão deve ser restaurado.',
+    );
+
+    await waitForReady('input[type=checkbox]');
+    await $('input[type=checkbox]').click();
+    await waitForPanel(
+      async () => (await launcherSettings()).launchAtLogin === 'enabled',
+      'O adaptador sintético deve habilitar o login sem alterar o sistema.',
+    );
+    await waitForReady('input[type=checkbox]');
+    await $('input[type=checkbox]').click();
+    await waitForPanel(
+      async () => (await launcherSettings()).launchAtLogin === 'disabled',
+      'O adaptador sintético deve desabilitar o login.',
+    );
+    const denied = await browser.executeAsync((done) => {
+      globalThis.__TAURI_INTERNALS__
+        .invoke('plugin:global-shortcut|register', {
+          shortcuts: ['Control+Alt+Super+KeyY'],
+          handler: 0,
+        })
+        .then(
+          () => done('allowed'),
+          (error) => done(String(error)),
+        );
+    });
+    assert.match(denied, /not allowed|denied|not found/);
+    await browser.saveScreenshot(resolve(artifacts, 'launcher-settings.png'));
+    await $('button=Voltar').click();
+    await waitForReady('button=Desbloquear');
+    const locked = await browser.executeAsync((done) => {
+      globalThis.__TAURI_INTERNALS__.invoke('vault_status').then(done);
+    });
+    assert.equal(locked.phase, 'locked');
+    await $('button=Desbloquear').click();
+    await waitForReady('button=Adicionar conta');
+  });
+
   it('imports plain JSON and exports both formats accepted by original import', async () => {
     await $('button=Adicionar conta').click();
     await $('label*=Emissor').$('input').setValue('E2E Synthetic');
@@ -373,6 +508,74 @@ describe('TopOTP transfer interoperability with synthetic native adapters', () =
     await waitForReady('button=Importar');
     assert.equal((await $$('.account-card')).length, 1);
     assert.deepEqual((await presentation()).accounts, before);
+  });
+
+  it('navigates filtered accounts and copies current or next codes by keyboard', async () => {
+    await clearSyntheticVault();
+    await beginImport('tests/fixtures/authenticator-plain.json');
+    await commit(3);
+    const search = await $('input[type=search]');
+    await search.click();
+    await expect($('.account-card.selected')).toHaveText(
+      expect.stringContaining('alice@example.test'),
+    );
+    await browser.keys(Key.ArrowDown);
+    await expect($('.account-card.selected')).toHaveText(
+      expect.stringContaining('counter'),
+    );
+    assert.equal(
+      await browser.execute(() => document.activeElement?.type),
+      'search',
+    );
+    await browser.keys(Key.Enter);
+    assert.equal(
+      (await presentation()).accounts.find((a) => a.kind === 'hotp')
+        .nextCounter,
+      '7',
+    );
+    await pressShiftEnter('counter');
+    await expect($('p.message[role=status]')).toHaveText(
+      'Próximo código HOTP gerado e copiado. Limpeza automática em 30 s.',
+    );
+    await expect($('.account-card.selected .code')).toHaveText('162 583');
+    await browser.keys(Key.Enter);
+    await expect($('p.message[role=status]')).toHaveText(
+      'Código copiado. Limpeza automática em 30 s.',
+    );
+    assert.equal(
+      (await presentation()).accounts.find((a) => a.kind === 'hotp')
+        .nextCounter,
+      '8',
+    );
+
+    await search.setValue('alice@');
+    assert.equal((await $$('.account-card')).length, 1);
+    await browser.keys(Key.Enter);
+    await expect($('p.message[role=status]')).toHaveText(
+      'Código copiado. Limpeza automática em 30 s.',
+    );
+    await pressShiftEnter('alice@example.test');
+    await expect($('p.message[role=status]')).toHaveText(
+      'Código do próximo período copiado. Limpeza automática em 30 s.',
+    );
+    await search.setValue('no-synthetic-match');
+    await pressShiftEnter();
+    assert.equal((await $$('.account-card.selected')).length, 0);
+
+    await search.setValue('');
+    await browser.keys(Key.ArrowDown);
+    await expect($('.account-card.selected')).toHaveText(
+      expect.stringContaining('counter'),
+    );
+    await browser.keys(Key.Escape);
+    await expect($('main')).not.toBeDisplayed();
+    await openPanel();
+    await waitForReady('input[type=search]');
+    await expect($('.account-card.selected')).toHaveText(
+      expect.stringContaining('alice@example.test'),
+    );
+    await expect(search).toHaveValue('');
+    await browser.saveScreenshot(resolve(artifacts, 'keyboard-navigation.png'));
   });
 
   it('reimports its plain/v3 exports and keeps a newer HOTP counter on duplicates', async () => {
