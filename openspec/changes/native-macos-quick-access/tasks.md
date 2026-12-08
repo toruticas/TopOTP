@@ -118,12 +118,13 @@
 - [x] 17.3 Recuperar a linha nativa e seus refinamentos locais, alinhar manifests em 0.0.2 e validar runtime/probe sem incorporar React/inatividade posteriores; registrar os limites da reconstrução.
 - [x] 17.4 Executar checks de frontend/Rust/interoperabilidade/qualidade e validação OpenSpec da fonte recuperada, sem reutilizar contagens da distribuição descartada.
 - [x] 17.5 Gerar e inspecionar candidato funcional ARM, provar preservação do helper/certificado, preflight normal e upgrade com namespaces sintéticos.
-- [ ] 17.6 Corrigir a main com lease e publicar a tag/release 0.0.2 nativa, registrando substituição, origem e novos hashes; não distribuir artefato ad hoc como funcional.
+- [x] 17.6 Corrigir a main com lease e publicar a tag/release 0.0.2 nativa, registrando substituição, origem e novos hashes; não distribuir artefato ad hoc como funcional.
 - [x] 17.7 Instalar o candidato aprovado preservando rollback e cofre pessoal; registrar versão/assinatura/helper no destino sem autenticar ou ler contas pessoais.
 
 ## Evidências em andamento
 
 - Em 08/12/2026, o usuário determinou que a UI da beta instalada é a referência de `v0.0.2` e autorizou retirar a distribuição web, corrigir o histórico e manter backup. A branch/tag arquivadas, rascunho de release e backups locais foram verificados antes da retirada. Reconstrução nativa: 82 testes Rust e 85 verificações AppKit sintéticas passaram. Procedência e limites em `docs/recovery/2026-12-08-native-baseline.md`. Pendências manuais 7.3/7.4 permanecem abertas.
+- Recuperação concluída: 112 testes (82 Rust, 1 interoperabilidade, 23 frontend e 6 E2E), 85 checks AppKit e 12 asserções de upgrade sintético aprovados; typecheck/lint/formatação/Clippy/OpenSpec também. Instalação nativa `0.0.2` em `/Applications/TopOTP.app`, preflight normal e helper fixo preservado; beta original e linha rejeitada arquivadas sem acesso a contas pessoais. A main/tag apontam para a linha nativa `95ccb2a`; release corrigida publicada em 08/12 às 18:46:07 UTC. Download ARM SHA-256 `103022e8f860ab5fde06dce520e3b637f43f7842278cc46fd2b8a0672d7f9ce7` conferido e inspecionado em montagem somente leitura. Intel nativo foi bloqueado pelo preparador por falta do helper preservado; nenhum pacote incorreto foi publicado. As verificações humanas anteriores continuam pendentes.
 
 - Base `530bf1c` e bundles anteriores preservados; hashes em `.artifacts/native-quick-access/baseline/baseline.json`.
 - Protótipo AppKit isolado passou em ancoragem, foco/entrada de teclado no campo nativo, busca com acentos, ação de cópia sintética e manutenção do painel durante o menu Mais. Relatório em `.artifacts/native-quick-access/native-probe.json`. Não utiliza Keychain nem biometria.

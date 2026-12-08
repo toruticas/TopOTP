@@ -50,6 +50,12 @@ O candidato nativo foi instalado em `/Applications/TopOTP.app` e reiniciado bloq
 
 A tentativa de preparar Intel nativo foi recusada antes da compilação: existe um cofre do helper e o artefato fixo x86 não está preservado. A proteção não foi contornada, nenhum helper x86 foi criado e o helper ARM/certificado permaneceram inalterados. O pacote web Intel rejeitado não foi reaproveitado. Essa arquitetura exige recuperação/planejamento explícito do artefato antes de nova distribuição funcional.
 
+## Histórico e distribuição corrigidos
+
+A `main` foi reposicionada, com lease para o SHA remoto arquivado, sobre a linha nativa no commit `95ccb2a9c1a68f6d4d1e7b82c3037c12df25bd3b`. A tag anotada `v0.0.2` aponta para esse commit e registra a substituição da distribuição rejeitada. A release nativa foi publicada às 18:46:07 UTC de 08/12/2026, estável/latest, com o DMG ARM e `SHA256SUMS`. O download foi conferido e o bundle publicado inspecionado em montagem somente leitura, preservando a assinatura e o helper. Nenhum pacote Intel incorreto continua entre os assets dessa versão.
+
+Os arquivos/fontes rejeitados continuam disponíveis apenas no backup documentado. A análise detalhada das divergências está adiada; o registro atual fixa os fatos necessários para evitar outra publicação da linha errada.
+
 ## Critério para próximas versões
 
 A UI nativa desta referência é obrigatória. Antes de publicar, executar os testes nativos, revisar a janela `management` e o popover AppKit, inspecionar o bundle com o inspetor desta linha e preservar o helper. Contagens de testes e assinatura da distribuição web retirada não qualificam esta fonte. Qualquer futura troca de apresentação exige pedido explícito; não inferir equivalência por um número de versão ou uma tag antiga.
