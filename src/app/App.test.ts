@@ -272,7 +272,7 @@ describe('vault presentation boundaries', () => {
     finish({ phase: 'unlocked', epoch: '2' });
     await flushPromises();
     expect(wrapper.get('h2').text()).toBe('Configurações');
-    expect(wrapper.text()).toContain('TopOTP 0.0.1-beta.1');
+    expect(wrapper.text()).toContain('TopOTP 0.0.2');
     listeners.get('vault-changed')?.({
       payload: { phase: 'unlocked', epoch: '2' },
     });

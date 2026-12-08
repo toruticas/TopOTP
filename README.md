@@ -4,7 +4,7 @@ Autenticador **TOTP/HOTP para a barra de menus do macOS**, com painel AppKit nat
 
 Desbloqueio por **Touch ID ou senha do macOS, sem conta Apple**. A autenticação protege a sessão no core Rust; o Keychain usa ACL/partição do componente nativo de armazenamento, sem exigência biométrica independente do item. Touch ID foi confirmado pelo usuário também com o componente fixo, seguido de desbloqueio/importação pela interface na versão instalada.
 
-Versão de testes: **[v0.0.1-beta.1](https://github.com/toruticas/TopOTP/releases/tag/v0.0.1-beta.1)**. Os pacotes `.dmg` para Apple Silicon e Intel e seus checksums ficam no pré-release. A versão estável `v0.0.1` fica reservada para depois das validações mínimas do produto.
+Versão atual: **v0.0.2, com a UI nativa da beta instalada como referência obrigatória**. A distribuição web publicada em 07/12/2026 foi rejeitada pelo usuário e retirada. Esta linha recupera o painel AppKit, os refinamentos nativos e a janela de gerenciamento Vue. Veja [notas da versão](docs/releases/v0.0.2.md) e [registro da recuperação](docs/recovery/2026-12-08-native-baseline.md).
 
 ## Recursos implementados
 
@@ -18,7 +18,7 @@ Versão de testes: **[v0.0.1-beta.1](https://github.com/toruticas/TopOTP/release
 - Sessões limitadas, revogação de operações antigas, commits com recuperação e IPC restrito à janela local de gerenciamento.
 - Remoção confirmada dos dados do cofre atual em Geral, com autorização nativa e limpeza de chaves/transientes. Janela de gerenciamento permanece aberta ao trocar de aplicativo.
 
-O painel nativo e o scanner estão na mudança em desenvolvimento [native-macos-quick-access](openspec/changes/native-macos-quick-access/tasks.md); ainda não integram o pré-release publicado. Em 16/10 foi comprovado que o certificado local sozinho não mantém acesso aos itens do Keychain login: sua partição estava presa ao hash do build anterior. A correção usa um helper de armazenamento fixo; testes no login real passaram entre clientes diferentes, com isolamento e recusa a assinaturas/componentes incorretos. O build corrigido foi instalado e o usuário confirmou desbloqueio/importação pela interface em um cofre separado, com o anterior preservado. Veja as [evidências nativas](docs/native-verification.md).
+O painel nativo e o scanner estão na mudança [native-macos-quick-access](openspec/changes/native-macos-quick-access/tasks.md), que mantém verificações manuais abertas. A referência aprovada é o aplicativo local que ainda exibia `0.0.1-beta.1`, com executável SHA-256 `3a2963fdd3d0d594784ef5c79aa0f4ad38087a7cb22bc09b5374eaf37ddc4ae2`; ele contém refinamentos posteriores à tag beta publicada. A fonte foi recuperada da linha nativa, sem incorporar a migração React posterior. A continuidade do cofre exige preservar o helper fixo, certificado e identificador. Veja as [evidências nativas](docs/native-verification.md).
 
 Importação/exportação verificadas contra as funções originais de [Authenticator-Extension/Authenticator](https://github.com/Authenticator-Extension/Authenticator) no commit fixado: JSON claro/v3, códigos TOTP, parâmetros e próximo contador HOTP. Testes E2E exercitam ambos os formatos pelo app, com adaptadores nativos sintéticos. A extensão completa no navegador ainda não foi testada. Veja [detalhes e diferenças de formato](docs/upstream-compatibility.md).
 

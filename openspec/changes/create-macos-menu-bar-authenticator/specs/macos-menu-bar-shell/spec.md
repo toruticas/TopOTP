@@ -34,7 +34,7 @@ O app MUST abrir ou ocultar seu painel por clique no ícone, posicionando-o imed
 
 ### Requirement: Short-lived panel state
 
-Ocultar o painel MUST conservar somente em memória tela ativa, busca, posição de rolagem/foco, seleção de contas e campos não secretos por menos de 30 segundos, enquanto a sessão nativa permanecer válida. Senhas, seeds/URIs digitados e códigos MUST ser limpos ao ocultar. Reabrir MUST consultar a sessão nativa antes de revelar o conteúdo e atualizar os códigos sem consumir HOTP. Completar 30 segundos oculto, bloquear ou expirar a sessão MUST descartar a retomada. Ocultações repetidas MUST NOT estender o prazo e nenhum estado de retomada MUST ser persistido em disco/storage web.
+Ocultar o painel MUST conservar só em memória tela ativa, busca, rolagem/foco, seleção de contas e campos não secretos por menos de 30 segundos, com sessão nativa válida. Senhas, seeds/URIs digitados e códigos MUST ser limpos ao ocultar. Reabrir MUST consultar a sessão nativa antes de revelar conteúdo e atualizar códigos sem consumir HOTP.
 
 #### Scenario: Quick return to an unfinished screen
 - **WHEN** o usuário clica fora e reabre pelo ícone antes de 30 segundos, na mesma sessão autorizada
@@ -43,6 +43,15 @@ Ocultar o painel MUST conservar somente em memória tela ativa, busca, posição
 #### Scenario: Hidden state expires or session is locked
 - **WHEN** o painel completa 30 segundos oculto ou o cofre é bloqueado antes de reabrir
 - **THEN** a retomada é descartada e nenhuma conta, código ou formulário antigo é revelado ao reabrir
+
+### Requirement: Panel resume expiration and non-persistence
+
+Completar 30 segundos oculto, bloquear ou expirar a sessão MUST descartar a retomada. Ocultações repetidas MUST NOT estender o prazo. Nenhum estado de retomada MUST ser persistido em disco ou storage web.
+
+#### Scenario: Repeated hidden notifications
+
+- **WHEN** o painel recebe novas notificações de ocultação antes de completar 30 segundos oculto
+- **THEN** o prazo original não muda; ao completá-lo, a retomada em memória é descartada sem estado persistido em disco ou storage web
 
 ### Requirement: Single application instance
 

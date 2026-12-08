@@ -6,7 +6,7 @@ Evitar pedidos repetidos de senha por perda de confiança entre builds e permiti
 
 ### Requirement: Stable owner in the default login Keychain
 
-Atualizações MUST verificar também o dono exigido pela partição dos itens no Keychain login; requisitos designados iguais MUST NOT ser tratados como prova suficiente. Com certificado local sem Team ID, o app MUST usar um helper de armazenamento cujo CDHash permanece fixo entre builds da interface. O build MUST preservar esse artefato por arquitetura e recusar substituição ou regeneração silenciosa. Ausência/troca do helper MUST falhar sem ler credenciais, sem fallback direto e sem solicitar senha do Keychain.
+Atualizações MUST verificar o dono exigido pela partição dos itens no Keychain login; requisitos designados iguais MUST NOT bastar como prova. Com certificado local sem Team ID, o app MUST usar helper de armazenamento com CDHash fixo entre builds da UI. O build MUST preservar esse artefato por arquitetura e recusar substituição/regeneração silenciosa. Ausência/troca do helper MUST falhar sem ler credenciais, fallback direto ou solicitação de senha do Keychain.
 
 #### Scenario: Update the interface while the helper stays fixed
 
@@ -20,7 +20,7 @@ Atualizações MUST verificar também o dono exigido pela partição dos itens n
 
 ### Requirement: Private bounded native storage transport
 
-O helper MUST aceitar somente um socket anônimo herdado do processo pai. MUST validar a identidade do cliente pelo audit token do socket, certificado local e identificador do projeto, revalidando antes das operações. O core MUST validar o processo filho pelo requisito/CDHash fixado antes de enviar material sensível. O namespace MUST derivar da identidade validada, nunca de um parâmetro de serviço. O protocolo MUST oferecer somente CRUD de um UUID, limitar valores a 32 KiB e encerrar em transporte inválido/timeout. Não haverá porta, socket nomeado, comando de shell, caminho arbitrário ou API web para esse canal. A autorização por sessão/época e a biometria MUST permanecer no core/ator existentes; o helper não representa proteção biométrica independente do item.
+O helper MUST aceitar só um socket anônimo herdado do pai e validar a identidade do cliente pelo audit token do socket, certificado local e identificador do projeto, revalidando antes das operações. O core MUST validar o filho pelo requisito/CDHash fixado antes de enviar material sensível. O namespace MUST derivar da identidade validada, nunca de parâmetro de serviço.
 
 #### Scenario: Another client or unsigned parent
 
@@ -31,6 +31,15 @@ O helper MUST aceitar somente um socket anônimo herdado do processo pai. MUST v
 
 - **WHEN** o helper morre, o protocolo excede os limites ou a sessão é revogada durante uma operação
 - **THEN** o cofre é bloqueado, respostas antigas são descartadas e não ocorre reconexão/autenticação automática
+
+### Requirement: Bounded storage protocol and core authorization
+
+O protocolo MUST oferecer somente CRUD de um UUID, limitar valores a 32 KiB e encerrar em transporte inválido/timeout. MUST NOT haver porta, socket nomeado, comando de shell, caminho arbitrário ou API web nesse canal. Sessão/época e biometria MUST permanecer no core/ator existentes; o helper não representa proteção biométrica independente do item.
+
+#### Scenario: Reject an out-of-contract storage operation
+
+- **WHEN** uma solicitação excede 32 KiB ou tenta uma operação fora do CRUD de um UUID
+- **THEN** o protocolo não executa a operação e encerra o transporte inválido; a autorização por sessão/época e a biometria continuam no core
 
 ### Requirement: Preserve the direct vault during owner migration
 
@@ -43,7 +52,7 @@ A passagem do dono direto ao helper MUST usar novo serviço/manifesto, preservan
 
 ### Requirement: Persistent local signing identity
 
-Builds locais destinados à instalação MUST reutilizar uma identidade de assinatura persistente no Keychain, sem exigir conta Apple nem alterar configurações globais de confiança. A chave privada MUST NOT integrar repositório, bundle ou artefatos distribuídos. Identidade ausente/expirada MUST interromper o build, sem recriar silenciosamente outra. Atualizações normais MUST passar na avaliação de requisitos designados nos dois sentidos, na preservação do dono fixo e em teste sintético de acesso ao Keychain login padrão entre builds. Um chaveiro descartável selecionado explicitamente MUST NOT ser usado como única qualificação. Builds ad hoc de CI MUST ser identificados como insuficientes para continuidade do cofre.
+Builds locais para instalação MUST reutilizar identidade de assinatura persistente no Keychain, sem exigir conta Apple ou alterar configurações globais de confiança. A chave privada MUST NOT integrar repositório, bundle ou artefatos distribuídos. Identidade ausente/expirada MUST interromper o build, sem recriar silenciosamente outra.
 
 #### Scenario: Two different builds with the same identity
 
@@ -54,6 +63,15 @@ Builds locais destinados à instalação MUST reutilizar uma identidade de assin
 
 - **WHEN** a identidade registrada não está disponível no Keychain
 - **THEN** o build para com instrução recuperável e não cria outra chave automaticamente
+
+### Requirement: Upgrade qualification in the default login Keychain
+
+Atualizações normais MUST passar na avaliação de requisitos designados nos dois sentidos, na preservação do dono fixo e em teste sintético de acesso ao Keychain login padrão entre builds. Um chaveiro descartável selecionado explicitamente MUST NOT ser a única qualificação. Builds ad hoc de CI MUST ser identificados como insuficientes para continuidade do cofre.
+
+#### Scenario: Qualify a normal update
+
+- **WHEN** dois builds são avaliados para atualizar a mesma instalação
+- **THEN** a qualificação verifica requisitos nos dois sentidos, dono fixo e acesso sintético no login padrão; um chaveiro descartável ou build ad hoc de CI não basta para comprovar continuidade
 
 ### Requirement: No storage authentication loop
 
@@ -66,7 +84,7 @@ O armazenamento MUST operar sem UI própria de Keychain. Recusa de confiança ou
 
 ### Requirement: User initiated backup transfer
 
-A transferência escolhida pelo usuário MUST usar o fluxo normal de importação de backups claros ou criptografados suportados. A nova identidade MUST usar um cofre separado e MUST NOT ler/apagar/reescrever os itens antigos. Primeiro acesso MUST apresentar o painel nativo vazio, sem onboarding obrigatório; cadastro manual e scanner MUST continuar disponíveis mesmo sem importar. Senha de backup, quando necessária, MUST ser fornecida somente no app, transitoriamente. Prévia e commit MUST preservar ordem, favoritos, parâmetros e próximo contador HOTP do arquivo, sem consumir códigos. Cancelamento ou falha MUST preservar o cofre antigo e permitir escolher outra ação.
+A transferência escolhida pelo usuário MUST usar o fluxo normal de importação de backups claros ou criptografados suportados. A nova identidade MUST usar cofre separado e MUST NOT ler/apagar/reescrever itens antigos. Primeiro acesso MUST mostrar painel nativo vazio, sem onboarding obrigatório; cadastro manual e scanner MUST continuar disponíveis sem importar. Cancelamento ou falha MUST preservar o cofre antigo e permitir outra ação.
 
 #### Scenario: Import the latest encrypted stable backup
 
@@ -82,3 +100,12 @@ A transferência escolhida pelo usuário MUST usar o fluxo normal de importaçã
 
 - **WHEN** o usuário prepara a migração
 - **THEN** os contadores do arquivo são preservados sem consumir códigos; as orientações de recuperação explicam usar o backup mais recente e não consumir novos códigos na versão antiga depois de exportar, pois os cofres não sincronizam contadores
+
+### Requirement: Transient backup credentials and transfer fidelity
+
+Senha de backup, quando necessária, MUST ser fornecida somente no app, transitoriamente. Prévia e commit MUST preservar ordem, favoritos, parâmetros e próximo contador HOTP do arquivo, sem consumir códigos.
+
+#### Scenario: Review and commit a supported transfer
+
+- **WHEN** o usuário informa a senha necessária e confirma entradas de um backup suportado
+- **THEN** a senha é transitória no app e a prévia/commit preservam ordem, favoritos, parâmetros e próximo contador HOTP sem consumir códigos

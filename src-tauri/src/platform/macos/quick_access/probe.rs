@@ -1,8 +1,11 @@
+//! Harness recuperado e adaptado em 08/12/2026 ao runtime de 16/10.
+//! Correções posteriores de eventos são somente de teste; não é snapshot histórico.
 //! Self-contained native UI smoke test. It cannot access a credential store.
 use super::*;
 use block2::RcBlock;
 use objc2_foundation::{NSDictionary, NSRunLoop, NSRunLoopCommonModes, NSTimer};
 use std::{path::Path, ptr::NonNull};
+mod refinements;
 
 fn later(seconds: f64, work: impl Fn() + 'static) {
     let block = RcBlock::new(move |_: NonNull<NSTimer>| work());
@@ -12,11 +15,11 @@ fn later(seconds: f64, work: impl Fn() + 'static) {
         NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
     }
 }
-fn panel() -> (Retained<Controller>, Retained<NSPopover>) {
+fn panel() -> (Retained<Controller>, Retained<Surface>) {
     PANEL.with(|p| {
         let p = p.borrow();
         let p = p.as_ref().unwrap();
-        (p.controller.clone(), p.popover.clone())
+        (p.controller.clone(), p.surface.clone())
     })
 }
 fn capture(controller: &Controller, name: &str) {
@@ -53,10 +56,27 @@ fn next_is(view: &NSView, next: &NSView) -> bool {
     unsafe { view.nextKeyView() }.is_some_and(|view| view.isEqual(Some(next)))
 }
 fn green(controller: &Controller, index: usize) -> bool {
-    controller.ivars().controls.borrow()[index]
-        .code
-        .contentTintColor()
-        .is_some_and(|color| color.isEqual(Some(&*NSColor::systemGreenColor())))
+    colored(controller, index, CopyKind::Current)
+}
+fn colored(controller: &Controller, index: usize, kind: CopyKind) -> bool {
+    let rows = controller.ivars().controls.borrow();
+    let Some(row) = rows.get(index) else {
+        return false;
+    };
+    let primary = copy_color(kind, false);
+    let secondary = copy_color(kind, true);
+    [&row.name, &row.code]
+        .into_iter()
+        .chain(row.next.as_ref())
+        .all(|button| {
+            button
+                .contentTintColor()
+                .is_some_and(|color| color.isEqual(Some(&*primary)))
+        })
+        && row
+            .remaining
+            .textColor()
+            .is_some_and(|color| color.isEqual(Some(&*secondary)))
 }
 fn hover(row: &RowView, window: &NSWindow, entered: bool) {
     // SAFETY: The event targets only the owned synthetic row and carries no user data.
@@ -79,6 +99,8 @@ pub fn run() {
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     let copies = Rc::new(Cell::new(0));
     let received = copies.clone();
+    let copy_kinds = Rc::new(RefCell::new(Vec::new()));
+    let received_copy_kinds = copy_kinds.clone();
     let next_codes = Rc::new(Cell::new(0));
     let received_next = next_codes.clone();
     let menu_actions = Rc::new(RefCell::new(Vec::new()));
@@ -90,9 +112,10 @@ pub fn run() {
             notice("Ação nativa recebida");
         }
         Action::Next(_) => received_next.set(received_next.get() + 1),
-        Action::Copy(id) => {
+        Action::Copy(id, kind) => {
+            received_copy_kinds.borrow_mut().push(kind);
             received.set(received.get() + 1);
-            copied(&id);
+            copied(&id, kind);
         }
         _ => {}
     }));
@@ -132,12 +155,13 @@ pub fn run() {
     let anchor_button = button.clone();
     let initial_rows = synthetic_rows.clone();
     later(0.1, move || {
-        #[allow(deprecated)]
-        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
         show(&anchor_button, initial_rows.clone(), "synthetic");
     });
     later(0.5, move || {
-        let (controller, popover) = panel();
+        let (controller, surface) = panel();
+        // Immediate geometry checks use the reduced-motion path. A separate
+        // run-loop phase below exercises the real animation without suppression.
+        surface.suppress_animation(true);
         let ivars = controller.ivars();
         let search = ivars.search.get().unwrap();
         let window = search.window().unwrap();
@@ -150,16 +174,31 @@ pub fn run() {
         let settings_frame = settings.frame();
         // SAFETY: The hierarchy is retained and inspected only on the main thread.
         let settings_outside = unsafe { settings.superview() }
-            .is_some_and(|parent| parent.isEqual(Some(&*controller.view())))
+            .is_some_and(|parent| parent.isEqual(Some(&**ivars.content.get().unwrap())))
             && !settings.isHidden()
             && settings.isEnabled();
         let initially_collapsed = !ivars.expanded.get() && group.isHidden();
-        let capped = popover.contentSize().height == 480.
+        let capped = surface.frame().size.height == 480.
             && document.frame().size.height > scroll_view.contentView().bounds().size.height
             && scroll_view.hasVerticalScroller();
         window.makeFirstResponder(Some(search));
-        let event=NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(NSEventType::KeyDown,NSPoint::new(0.,0.),NSEventModifierFlags::empty(),0.,window.windowNumber(),None,&string("servico"),&string("servico"),false,0).unwrap();
-        NSApplication::sharedApplication(mtm).sendEvent(&event);
+        // One key per event, with matching macOS key codes. A whole word in a
+        // single key-down is not a valid keyboard sequence for input methods.
+        for (characters, key_code) in [
+            ("s", 1),
+            ("e", 14),
+            ("r", 15),
+            ("v", 9),
+            ("i", 34),
+            ("c", 8),
+            ("o", 31),
+        ] {
+            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                NSEventType::KeyDown, NSPoint::new(0., 0.), NSEventModifierFlags::empty(),
+                0., window.windowNumber(), None, &string(characters), &string(characters), false, key_code,
+            ).unwrap();
+            NSApplication::sharedApplication(mtm).sendEvent(&event);
+        }
         let focus = search.currentEditor().is_some();
         let typed = search.stringValue().to_string() == "servico";
         controller.render(true);
@@ -167,7 +206,7 @@ pub fn run() {
         controller.activate(0, false);
         let copy_feedback = green(&controller, 0)
             && ivars.message.get().unwrap().isHidden()
-            && popover.contentSize().height == 192.;
+            && surface.frame().size.height == 192.;
         notice("Falha sintética");
         let error_feedback = !ivars.message.get().unwrap().isHidden();
         *ivars.notice.borrow_mut() = Some((
@@ -178,7 +217,7 @@ pub fn run() {
         let no_hint = ivars.message.get().unwrap().isHidden()
             && ivars.message.get().unwrap().stringValue().is_empty();
         let accent = ivars.controls.borrow().len() == 1;
-        let compact = popover.contentSize().height == 192. && window.frame().size.height < 235.;
+        let compact = surface.frame().size.height == 192. && window.frame().size.height < 235.;
         capture(&controller, "native-probe-one.png");
         let (background, countdown) = {
             let controls = ivars.controls.borrow();
@@ -199,12 +238,9 @@ pub fn run() {
                 NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::InVisibleRect,
             )
         });
-        let secondary_countdown = countdown.stringValue().to_string() == "Próximo: 234 567 · 18 s"
+        let secondary_countdown = countdown.stringValue().to_string() == "234 567 · 18 s"
             && countdown.font().unwrap().pointSize() == 9.
-            && countdown
-                .textColor()
-                .unwrap()
-                .isEqual(Some(&*NSColor::secondaryLabelColor()));
+            && countdown.textColor().unwrap().alphaComponent() < 0.78;
         let more_subtle = more.font().unwrap().pointSize() == 11.
             && more.font().unwrap().pointSize() < settings.font().unwrap().pointSize()
             && more
@@ -245,15 +281,26 @@ pub fn run() {
         let anchor = button.window().unwrap().frame();
         let content = controller.view();
         let body = window.convertRectToScreen(content.convertRect_toView(content.bounds(), None));
+        let arrowless = window.styleMask() == NSWindowStyleMask::NonactivatingPanel
+            && window.frame().size == content.bounds().size
+            && window.canBecomeKeyWindow()
+            && !window.canBecomeMainWindow();
+        let monitors_registered = surface.monitor_count() == 2;
         let anchored = body.origin.y + body.size.height <= anchor.origin.y + 1.
             && (frame.origin.x + frame.size.width / 2. - anchor.origin.x - anchor.size.width / 2.)
                 .abs()
                 < 220.;
         click(more);
+        let expanded_body =
+            window.convertRectToScreen(content.convertRect_toView(content.bounds(), None));
+        let resize_anchored =
+            (expanded_body.origin.y + expanded_body.size.height - body.origin.y - body.size.height)
+                .abs()
+                < 0.5;
         let expanded_inline = ivars.expanded.get()
             && !group.isHidden()
-            && popover.isShown()
-            && popover.contentSize().height == 312.
+            && surface.isVisible()
+            && surface.frame().size.height == 312.
             && window.frame().size.height < 355.
             && group
                 .window()
@@ -274,15 +321,15 @@ pub fn run() {
             && next_is(more, settings);
         search.setStringValue(&string("outro"));
         controller.render(true);
-        controller.select(6);
+        controller.select(9);
         window.makeFirstResponder(Some(search));
         search
             .currentEditor()
             .unwrap()
             .setSelectedRange(NSRange::new(1, 2));
         click(more);
-        let expanded_capped = popover.contentSize().height == 480.
-            && scroll_view.contentView().bounds().size.height == 212.
+        let expanded_capped = surface.frame().size.height == 600.
+            && scroll_view.contentView().bounds().size.height == 332.
             && scroll_view.hasVerticalScroller()
             && settings.frame() == settings_frame;
         let scroll = scroll_view.contentView().bounds().origin;
@@ -302,17 +349,18 @@ pub fn run() {
             .set(Some(Instant::now() - Duration::from_secs(29)));
         show(&button, synthetic_rows.clone(), "synthetic");
         let resumed = search.stringValue().to_string() == "outro"
-            && ivars.selected.get() == Some(6)
+            && ivars.selected.get() == Some(9)
             && scroll_view.contentView().bounds().origin == scroll
             && search
                 .currentEditor()
                 .is_some_and(|editor| editor.selectedRange() == NSRange::new(1, 2))
-            && ivars.expanded.get()
-            && !group.isHidden();
+            && !ivars.expanded.get()
+            && group.isHidden();
+        click(more);
         window.makeFirstResponder(Some(&*actions[2]));
         hide();
         show(&button, synthetic_rows.clone(), "synthetic");
-        let action_focus_resumed = ivars.expanded.get() && is_focused(&window, &actions[2]);
+        let action_focus_resumed = !ivars.expanded.get() && is_focused(&window, more);
         window.makeFirstResponder(Some(&**settings));
         hide();
         show(&button, synthetic_rows.clone(), "synthetic");
@@ -331,18 +379,18 @@ pub fn run() {
             && !ivars.expanded.get()
             && group.isHidden();
         show(&button, vec![synthetic_rows[0].clone()], "one-account");
-        let single_account = popover.contentSize().height == 192.
+        let single_account = surface.frame().size.height == 192.
             && window.frame().size.height < 235.
             && search.isEnabled();
         search.setStringValue(&string("sem-correspondencia"));
         controller.render(true);
         let no_results_editable = search.isEnabled()
             && ivars.controls.borrow().is_empty()
-            && popover.contentSize().height == 166.;
+            && surface.frame().size.height == 166.;
         click(more);
         show(&button, vec![], "first-use");
         let epoch_reset = !ivars.expanded.get() && group.isHidden();
-        let empty_shown = popover.isShown()
+        let empty_shown = surface.isVisible()
             && ivars.rows.borrow().is_empty()
             && ivars.controls.borrow().is_empty();
         let empty_search_disabled = !search.isEnabled() && search.currentEditor().is_none();
@@ -411,6 +459,8 @@ pub fn run() {
         let hotp_no_automatic_generation = next_codes.get() == 0 && hotp_background.hovered();
         click(&next);
         let hotp_explicit_generation = next_codes.get() == 1;
+        copied(&synthetic_rows[0].account.id, CopyKind::Current);
+        let hotp_all_text_green = green(&controller, 0);
         hide();
         let hide_clears_hover = !hotp_background.hovered();
         show(&button, synthetic_rows.clone(), "synthetic");
@@ -439,7 +489,7 @@ pub fn run() {
             "settingsWorksWithAccordionClosed": settings_collapsed_dispatched,
             "hiddenCodesCleared": masked,
             "resumeBefore30Seconds": resumed,
-            "actionFocusResumed": action_focus_resumed,
+            "hiddenActionFocusReturnsToMore": action_focus_resumed,
             "settingsFocusResumed": settings_focus_resumed,
             "expiresAt30Seconds": expired,
             "newEpochCollapsesAccordion": epoch_reset,
@@ -457,9 +507,13 @@ pub fn run() {
             "actionLabelsMatch": labels_match,
             "lockBesideTitle": header_lock,
             "headerLockDispatched": lock_dispatched,
-            "popoverStillOpen": popover.isShown()
+            "surfaceStillOpen": surface.isVisible()
         });
         for (key, value) in [
+            ("arrowlessNativePanel", arrowless),
+            ("outsideMouseMonitorsRegistered", monitors_registered),
+            ("resizingKeepsTopAnchored", resize_anchored),
+            ("copiedHotpColorsAllText", hotp_all_text_green),
             ("copyFeedbackGreenWithoutMessage", copy_feedback),
             ("errorFeedbackPreserved", error_feedback),
             ("moreBold", more_bold),
@@ -481,12 +535,12 @@ pub fn run() {
         }
         let report = Rc::new(RefCell::new(report));
         let first = synthetic_rows[0].account.id.clone();
-        copied(&first);
+        copied(&first, CopyKind::Current);
         capture(&controller, "native-probe-copied.png");
         let renewed_controller = controller.clone();
         let renewed_report = report.clone();
         later(0.2, move || {
-            copied(&first);
+            copied(&first, CopyKind::Current);
             renewed_report.borrow_mut()["copyFeedbackRenews"] =
                 green(&renewed_controller, 0).into();
         });
@@ -494,7 +548,7 @@ pub fn run() {
         let moved_controller = controller.clone();
         let moved_report = report.clone();
         later(0.6, move || {
-            copied(&second);
+            copied(&second, CopyKind::Current);
             moved_report.borrow_mut()["copyFeedbackMovesToCopiedAccount"] =
                 (!green(&moved_controller, 0) && green(&moved_controller, 1)).into();
         });
@@ -506,36 +560,191 @@ pub fn run() {
         });
         let synthetic_rows = synthetic_rows.clone();
         let button = button.clone();
+        let copy_kinds = copy_kinds.clone();
         later(2.9, move || {
-            let normal =
-                controller.ivars().controls.borrow().iter().all(|row| {
-                    row.code.contentTintColor().is_none() && row.code.toolTip().is_none()
-                });
+            let normal = controller.ivars().controls.borrow().iter().all(|row| {
+                row.name.contentTintColor().is_none()
+                    && row.code.contentTintColor().is_none()
+                    && row
+                        .remaining
+                        .textColor()
+                        .unwrap()
+                        .isEqual(Some(&*NSColor::secondaryLabelColor()))
+                    && row
+                        .next
+                        .as_ref()
+                        .is_none_or(|next| next.contentTintColor().is_none())
+                    && row.code.toolTip().is_none()
+            });
             report.borrow_mut()["copyFeedbackExpiresAfterTwoSeconds"] = normal.into();
-            copied(&synthetic_rows[0].account.id);
+            copied(&synthetic_rows[0].account.id, CopyKind::Current);
             hide();
             let cleared = controller.ivars().copied.borrow().is_none()
-                && controller
-                    .ivars()
-                    .controls
-                    .borrow()
-                    .iter()
-                    .all(|row| row.code.contentTintColor().is_none());
+                && controller.ivars().controls.borrow().iter().all(|row| {
+                    row.name.contentTintColor().is_none()
+                        && row.code.contentTintColor().is_none()
+                        && row
+                            .remaining
+                            .textColor()
+                            .unwrap()
+                            .isEqual(Some(&*NSColor::secondaryLabelColor()))
+                        && row
+                            .next
+                            .as_ref()
+                            .is_none_or(|next| next.contentTintColor().is_none())
+                });
             show(&button, synthetic_rows.clone(), "synthetic");
             report.borrow_mut()["hideDiscardsCopyFeedback"] =
                 (cleared && !green(&controller, 0)).into();
-            report.borrow_mut()["copyFeedbackDoesNotResizePanel"] = (popover.contentSize().height
+            report.borrow_mut()["copyFeedbackDoesNotResizePanel"] = (surface.frame().size.height
                 == 480.
                 && controller.ivars().message.get().unwrap().isHidden())
             .into();
             capture(&controller, "native-probe-expanded.png");
-            std::fs::write(
-                output.join("native-probe.json"),
-                serde_json::to_vec_pretty(&*report.borrow()).unwrap(),
-            )
-            .unwrap();
-            println!("{}", report.borrow());
-            NSApplication::sharedApplication(mtm).terminate(None);
+            let search = controller.ivars().search.get().unwrap();
+            search.setStringValue(&string("outro"));
+            controller.render(true);
+            window.makeFirstResponder(Some(search));
+            search
+                .currentEditor()
+                .unwrap()
+                .setSelectedRange(NSRange::new(1, 2));
+            controller.select(9);
+            let saved_scroll = controller
+                .ivars()
+                .scroll
+                .get()
+                .unwrap()
+                .contentView()
+                .bounds()
+                .origin;
+            // Native focus changes (including authentication handoff) do not
+            // dismiss/reopen the panel. Escape, tray and real outside clicks do.
+            // SAFETY: Owned main-thread test window, with no custom window class.
+            let other = unsafe {
+                NSWindow::initWithContentRect_styleMask_backing_defer(
+                    NSWindow::alloc(mtm),
+                    rect(80., 100., 240., 120.),
+                    NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+                    NSBackingStoreType::Buffered,
+                    false,
+                )
+            };
+            unsafe {
+                other.setReleasedWhenClosed(false);
+            }
+            other.setTitle(&string("TopOTP — teste de foco sintético"));
+            other.setHidesOnDeactivate(false);
+            other.orderFront(None);
+            surface.resignKeyWindow();
+            report.borrow_mut()["focusLossDoesNotDismissPanel"] = (surface.isVisible()
+                && other.isVisible()
+                && controller.ivars().hidden_at.get().is_none())
+            .into();
+            hide();
+            report.borrow_mut()["explicitHideClearsOnlyQuickPanel"] = (!surface.isVisible()
+                && other.isVisible()
+                && surface.monitor_count() == 0
+                && controller
+                    .ivars()
+                    .rows
+                    .borrow()
+                    .iter()
+                    .all(|row| row.code.is_none() && row.next_code.is_none()))
+            .into();
+            let hidden_at = controller.ivars().hidden_at.get();
+            hide();
+            report.borrow_mut()["duplicateHideKeepsDeadline"] =
+                (hidden_at.is_some() && hidden_at == controller.ivars().hidden_at.get()).into();
+            show(&button, synthetic_rows.clone(), "synthetic");
+            report.borrow_mut()["reopensAfterFocusAndExplicitHide"] = (surface.isVisible()
+                && window.isKeyWindow()
+                && !controller.ivars().expanded.get()
+                && other.isVisible()
+                && surface.monitor_count() == 2)
+                .into();
+            report.borrow_mut()["keyLossPreservesSearchCaretAndScroll"] =
+                (search.stringValue().to_string() == "outro"
+                    && search
+                        .currentEditor()
+                        .is_some_and(|editor| editor.selectedRange() == NSRange::new(1, 2))
+                    && controller.ivars().selected.get() == Some(9)
+                    && controller
+                        .ivars()
+                        .scroll
+                        .get()
+                        .unwrap()
+                        .contentView()
+                        .bounds()
+                        .origin
+                        == saved_scroll)
+                    .into();
+            // Deliver Escape through AppKit's actual responder chain.
+            let escape = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                NSEventType::KeyDown, NSPoint::new(0., 0.), NSEventModifierFlags::empty(), 0.,
+                window.windowNumber(), None, &string("\u{1b}"), &string("\u{1b}"), false, 53,
+            ).unwrap();
+            NSApplication::sharedApplication(mtm).sendEvent(&escape);
+            report.borrow_mut()["escapeHidesOnlyQuickPanel"] =
+                (!surface.isVisible() && other.isVisible()).into();
+            show(&button, synthetic_rows.clone(), "synthetic");
+            other.orderOut(None);
+            other.close();
+            // Post through the run loop to exercise the local mouse monitor,
+            // using a borderless owned window that cannot steal key status.
+            let outside = unsafe {
+                NSWindow::initWithContentRect_styleMask_backing_defer(
+                    NSWindow::alloc(mtm),
+                    rect(80., 100., 100., 80.),
+                    NSWindowStyleMask::Borderless,
+                    NSBackingStoreType::Buffered,
+                    false,
+                )
+            };
+            unsafe {
+                outside.setReleasedWhenClosed(false);
+            }
+            outside.orderFront(None);
+            report.borrow_mut()["outsideTargetCannotBecomeKey"] =
+                (!outside.canBecomeKeyWindow()).into();
+            let mouse = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                NSEventType::LeftMouseDown, NSPoint::new(20., 20.), NSEventModifierFlags::empty(),
+                0., outside.windowNumber(), None, 0, 1, 1.,
+            ).unwrap();
+            NSApplication::sharedApplication(mtm).postEvent_atStart(&mouse, false);
+            let (controller, surface, report, button, synthetic_rows, output, copy_kinds) = (
+                controller.clone(),
+                surface.clone(),
+                report.clone(),
+                button.clone(),
+                synthetic_rows.clone(),
+                output.clone(),
+                copy_kinds.clone(),
+            );
+            later(0.1, move || {
+                report.borrow_mut()["outsideClickDismissesAndRemovesMonitors"] = (!surface
+                    .isVisible()
+                    && surface.monitor_count() == 0
+                    && controller.ivars().copied.borrow().is_none())
+                .into();
+                outside.orderOut(None);
+                outside.close();
+                show(&button, synthetic_rows.clone(), "synthetic");
+                report.borrow_mut()["outsideClickReopensWithState"] = (surface.isVisible()
+                    && !controller.ivars().expanded.get()
+                    && surface.frame().size.height == 480.)
+                    .into();
+                capture(&controller, "native-probe-flat-panel.png");
+                refinements::run(
+                    controller.clone(),
+                    surface.clone(),
+                    button.clone(),
+                    synthetic_rows.clone(),
+                    report.clone(),
+                    copy_kinds.clone(),
+                    output.clone(),
+                );
+            });
         });
     });
     app.run();

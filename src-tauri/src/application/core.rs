@@ -372,10 +372,31 @@ impl Core {
         })
     }
     pub fn copy(&self, epoch: &str, id: Uuid) -> AppResult<()> {
+        self.copy_period(epoch, id, false)
+    }
+    /// Native shortcut only; recompute the next period when copying, rather
+    /// than trusting an older presentation snapshot. Never consumes HOTP.
+    pub fn copy_next_totp(&self, epoch: &str, id: Uuid) -> AppResult<()> {
+        self.copy_period(epoch, id, true)
+    }
+    fn copy_period(&self, epoch: &str, id: Uuid, next: bool) -> AppResult<()> {
         self.authorized(epoch, |i| {
             let record = i.vault.record(id)?;
             let code = match record.kind {
-                OtpKind::Totp => Zeroizing::new(otp::totp(&record, self.clock.unix_seconds())?.0),
+                OtpKind::Totp => {
+                    let (current, until) = otp::totp(&record, self.clock.unix_seconds())?;
+                    Zeroizing::new(if next {
+                        otp::hotp(
+                            record.secret.bytes(),
+                            until / u64::from(record.period),
+                            record.algorithm,
+                            record.digits,
+                        )
+                    } else {
+                        current
+                    })
+                }
+                OtpKind::Hotp if next => return Err(AppError::invalid("nextTotpOnly")),
                 OtpKind::Hotp => Zeroizing::new(
                     i.hotp
                         .get(&id)

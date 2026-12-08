@@ -207,7 +207,7 @@ describe('TopOTP transfer interoperability with synthetic native adapters', () =
     await $('button=Geral').click();
     await expect($('h2=Configurações')).toBeDisplayed();
     await expect($('.settings')).toHaveText(
-      expect.stringContaining('TopOTP 0.0.1-beta.1'),
+      expect.stringContaining('TopOTP 0.0.2'),
     );
     await $('button=Contas').click();
   });

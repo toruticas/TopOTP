@@ -6,7 +6,7 @@ Permitir cadastrar uma conta OTP a partir de um QR em uma região da tela escolh
 
 ### Requirement: Explicit authorized region capture
 
-Escanear QR da tela MUST iniciar seleção de uma região somente após ação explícita e sessão válida. O app MUST solicitar a permissão de captura do macOS quando necessária e informar sua ausência sem repetir prompts automaticamente. A seleção MUST permitir cancelar por Escape, funcionar com monitores Retina e de escalas/origens distintas e remover o próprio painel da região capturada. A região MUST ficar limitada ao monitor em que o arraste começou. O app MUST NOT capturar periodicamente ou iniciar leitura de QR em segundo plano.
+Escanear QR da tela MUST iniciar seleção regional só por ação explícita com sessão válida. O app MUST pedir permissão de captura macOS quando necessária e informar sua ausência sem repetir prompts automaticamente. A seleção MUST permitir cancelar por Escape, funcionar em monitores Retina e com escalas/origens distintas, excluir o próprio painel da captura e limitar a região ao monitor onde começou o arraste. O app MUST NOT capturar periodicamente ou ler QR em segundo plano.
 
 #### Scenario: Select a region on a secondary display
 

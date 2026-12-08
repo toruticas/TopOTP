@@ -5,7 +5,7 @@ use objc2_app_kit::NSWindow;
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 use tauri::{WebviewWindow, tray::TrayIcon};
 
-fn origin_below_icon(icon: NSRect, visible: NSRect, panel: NSSize) -> NSPoint {
+pub(super) fn origin_below_icon(icon: NSRect, visible: NSRect, panel: NSSize) -> NSPoint {
     NSPoint::new(
         (icon.origin.x + icon.size.width / 2.0 - panel.width / 2.0).clamp(
             visible.origin.x,

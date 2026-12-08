@@ -172,6 +172,14 @@ A janela `management` declara `hidesOnDeactivate = false` no AppKit. Perda de fo
 
 ## Migration Plan
 
+### Recuperação da referência instalada em 08/12/2026
+
+A instalação aprovada `3a2963fd…` contém refinamentos nativos posteriores à tag beta e não possui snapshot completo commitado. Recuperar a base `fba605b` com arquivos/blocos sobreviventes de 16/10, distinguindo reconstrução auditada de equivalência criptográfica ao binário. Preservar o original como referência, frontend Vue e componentes de sessão/auth/helper. Não incorporar React/inatividade posteriores. Atualizar o rótulo de Geral por compilação com manifests `0.0.2`, sem patchar strings do Mach-O.
+
+Antes de retirar a distribuição rejeitada, conferir backup Git, refs remotos, release/assets/hashes e os dois bundles completos fora dos worktrees. Aplicar a correção da `main` com lease explícito para o SHA remoto observado; manter a linha rejeitada somente em refs/rascunho de arquivo. Recriar a tag `v0.0.2` no commit nativo validado e registrar os novos hashes, sem apresentar os arquivos antigos como equivalentes. O helper ARM e certificado permanecem iguais ao aprovado; não produzir pacote funcional de outra arquitetura sem seu artefato fixo. Build ad hoc de CI não é substituto.
+
+Validar fonte/runtime e gerenciamento por testes sintéticos; preservar as pendências humanas. Inspeção, preflight normal, prova sintética de upgrade e bytes/CDHash do helper são exigidos antes da instalação. Nenhum acesso a contas pessoais ou exclusão de cofre faz parte da recuperação.
+
 1. Criar primeiro o coordenador e o protótipo AppKit com contas sintéticas, sem iniciar operações no cofre pessoal. Validar busca, menu e eventos antes da ligação ao core.
 2. Integrar o desbloqueio compartilhado, visibilidade e janela de gerenciamento; manter os contratos dos registros. Remover a criação do antigo painel web de produção quando o novo fluxo estiver integrado.
 3. Integrar captura/QR/revisão e executar as suítes sintéticas e de interoperabilidade; registrar separadamente os smoke tests nativos reais.

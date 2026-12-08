@@ -6,7 +6,7 @@ use crate::{
         session::Phase,
     },
     domain::{AppError, AppResult},
-    platform::macos::quick_access::{self, Action, MenuAction, Row},
+    platform::macos::quick_access::{self, Action, CopyKind, MenuAction, Row},
 };
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
@@ -265,8 +265,13 @@ fn native_action(app: &tauri::AppHandle, action: Action) {
                 let _ = shell.core.interact(&s.epoch);
             }
         }
-        Action::Copy(ref id) | Action::Next(ref id) => {
+        Action::Copy(ref id, _) | Action::Next(ref id) => {
             let next = matches!(&action, Action::Next(_));
+            let kind = if let Action::Copy(_, kind) = &action {
+                *kind
+            } else {
+                CopyKind::Current
+            };
             let id = id.clone();
             let Ok(status) = shell.core.status() else {
                 return;
@@ -278,6 +283,8 @@ fn native_action(app: &tauri::AppHandle, action: Action) {
                     .and_then(|id| {
                         if next {
                             shell.core.hotp(&status.epoch, id).map(|_| ())
+                        } else if kind == CopyKind::Next {
+                            shell.core.copy_next_totp(&status.epoch, id)
                         } else {
                             shell.core.copy(&status.epoch, id)
                         }
@@ -285,7 +292,7 @@ fn native_action(app: &tauri::AppHandle, action: Action) {
                 let _ = app.run_on_main_thread(move || {
                     if shell.core.authorized(&status.epoch, |_| Ok(())).is_ok() {
                         match result {
-                            Ok(()) if !next => quick_access::copied(&id),
+                            Ok(()) if !next => quick_access::copied(&id, kind),
                             Ok(()) => quick_access::notice("Código gerado."),
                             Err(error) => quick_access::notice(&error.to_string()),
                         }

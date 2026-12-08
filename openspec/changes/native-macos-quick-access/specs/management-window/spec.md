@@ -6,7 +6,7 @@ Separar tarefas de gerenciamento da consulta rápida de OTPs, oferecendo uma jan
 
 ### Requirement: Explicit removal of the current vault
 
-Configurações MUST oferecer “Remover todos os dados”, delimitado ao cofre atual: contas, seeds no Keychain, contadores, ordem/favoritos e estado transitório. A confirmação MUST explicar que backups externos e o cofre legado preservado não são apagados. O usuário MUST digitar `REMOVER` e aprovar uma autenticação nativa adicional; o backend MUST validar confirmação e sessão antes e depois da autenticação. Cancelamento MUST NOT alterar os dados. A operação MUST invalidar a sessão, prévias, códigos e clipboard ainda pertencente ao app após iniciar a remoção. MUST declarar sucesso somente após excluir os itens do Keychain e concluir a limpeza do journal. Falha parcial MUST preservar referências de recuperação, informar o resultado e bloquear sem retries ou prompts automáticos.
+Configurações MUST oferecer “Remover todos os dados” só do cofre atual: contas, seeds no Keychain, contadores, ordem/favoritos e transientes. A confirmação MUST explicar que backups externos e cofre legado preservado não são apagados. O usuário MUST digitar `REMOVER` e aprovar autenticação nativa adicional; o backend MUST validar confirmação e sessão antes e depois dela. Cancelamento MUST NOT alterar dados.
 
 #### Scenario: Confirm removal
 
@@ -22,6 +22,15 @@ Configurações MUST oferecer “Remover todos os dados”, delimitado ao cofre 
 
 - **WHEN** uma exclusão de item ou limpeza do journal falha
 - **THEN** o app informa que a remoção não foi concluída, mantém recuperação durável e bloqueia; nova tentativa depende de ação explícita
+
+### Requirement: Authorized removal completion and recovery
+
+Após iniciar a remoção, a operação MUST invalidar sessão, prévias, códigos e clipboard ainda pertencente ao app. MUST declarar sucesso só após excluir itens do Keychain e concluir a limpeza do journal. Falha parcial MUST preservar referências de recuperação, informar o resultado e bloquear sem retries ou prompts automáticos.
+
+#### Scenario: Finish or interrupt an authorized removal
+
+- **WHEN** a remoção autorizada começa e uma exclusão ou limpeza do journal falha
+- **THEN** sessão, prévias, códigos e clipboard próprio são invalidados; o resultado informa a falha, preserva referências de recuperação e bloqueia sem repetir tentativas ou prompts automaticamente
 
 ### Requirement: User controlled management window lifetime
 
@@ -53,7 +62,7 @@ Configurações MUST abrir uma janela normal do macOS, com título, fechamento e
 
 ### Requirement: One session across presentation surfaces
 
-Painel e janela MUST compartilhar uma única autorização nativa e um único escritor do cofre. Abrir a janela a partir de uma sessão válida MUST NOT pedir desbloqueio novamente. O limite de 30 segundos de sessão oculta MUST começar somente quando nenhuma superfície autorizada estiver visível; o prazo de retomada do painel permanece independente. Limites de 120 segundos sem interação e 300 segundos totais MUST continuar aplicáveis e atualizações automáticas MUST NOT renová-los. Bloqueio, expiração ou suspensão MUST limpar ambas as apresentações, descartar operações antigas e manter o cofre bloqueado até nova ação explícita.
+Painel e janela MUST compartilhar uma única autorização nativa e um único escritor do cofre. Abrir a janela com sessão válida MUST NOT pedir desbloqueio novamente. O limite de 30 segundos de sessão oculta MUST começar só quando nenhuma superfície autorizada estiver visível; o prazo de retomada do painel permanece independente.
 
 #### Scenario: Handoff from the panel to management
 
@@ -64,6 +73,15 @@ Painel e janela MUST compartilhar uma única autorização nativa e um único es
 
 - **WHEN** a sessão expira durante um formulário ou uma transferência
 - **THEN** nomes, códigos, segredos digitados e prévias são retirados, e a janela solicita uma ação explícita para novo desbloqueio
+
+### Requirement: Shared expiration and revocation
+
+Limites de 120 segundos sem interação e 300 segundos totais MUST continuar aplicáveis; atualizações automáticas MUST NOT renová-los. Bloqueio, expiração ou suspensão MUST limpar ambas as apresentações, descartar operações antigas e manter o cofre bloqueado até nova ação explícita.
+
+#### Scenario: Revoke a shared session
+
+- **WHEN** a sessão compartilhada expira, é bloqueada ou o sistema entra em suspensão
+- **THEN** ambas as apresentações são limpas, operações antigas são descartadas e o cofre permanece bloqueado até nova ação explícita
 
 ### Requirement: Restricted management operations
 

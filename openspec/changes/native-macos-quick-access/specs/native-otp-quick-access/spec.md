@@ -4,6 +4,20 @@ Oferecer consulta e cópia rápida de OTPs por uma lista nativa do macOS, com de
 
 ## ADDED Requirements
 
+### Requirement: Approved native visual baseline
+
+A UI nativa da beta instalada aprovada MUST ser a referência de `v0.0.2`. A publicação MUST preservar o acesso AppKit e a janela Vue de gerenciamento, sem substituí-los por uma lista web ou migração React não solicitada. Fonte recuperada, origem do bundle, helper e limites de reconstrução MUST ser registrados. Uma versão numérica igual MUST NOT ser aceita como prova de equivalência visual ou de atualização do cofre.
+
+#### Scenario: Recover after a release from the wrong branch
+
+- **WHEN** o usuário rejeita uma distribuição e escolhe a beta nativa instalada como referência
+- **THEN** o histórico/assets rejeitados são arquivados antes da retirada e somente a linha nativa validada pode ocupar a versão corrigida
+
+#### Scenario: Validate the restored release
+
+- **WHEN** o candidato `0.0.2` é preparado
+- **THEN** manifesta a versão também em Geral, passa na inspeção nativa e preserva o helper da instalação aprovada; testes sintéticos não são declarados prova humana do cofre ou equivalência criptográfica da fonte antiga
+
 ### Requirement: First use through the normal native panel
 
 Um cofre sem entradas MUST seguir o mesmo fluxo de autenticação/apresentação de um cofre existente: após desbloqueio explícito, mostrar o painel nativo vazio com Mais disponível. A presença de arquivos de versões anteriores MUST NOT abrir uma janela de migração nem restringir as ações. O usuário MUST poder escolher Nova entrada, Importar ou Escanear QR da tela como primeira ação. Nenhuma dessas operações MUST iniciar automaticamente ou criar contas antes de confirmação.
@@ -20,9 +34,7 @@ Um cofre sem entradas MUST seguir o mesmo fluxo de autenticação/apresentação
 
 ### Requirement: Native quick access surface
 
-O app MUST iniciar bloqueado, com um único ícone na barra de menus e sem janela de gerenciamento aberta. Acionar o ícone com sessão válida MUST apresentar uma lista de controles nativos imediatamente abaixo dele, limitada à área disponível do monitor correspondente. A aparência MUST acompanhar o tema e as preferências de acessibilidade do sistema; Escape, novo clique no ícone ou clique fora MUST ocultar o painel. Fechá-lo MUST manter o aplicativo em execução.
-
-A altura MUST acompanhar a quantidade de linhas visíveis, inclusive após filtrar, até o máximo atual de 480 pontos. Poucas contas MUST NOT reservar a área de uma lista cheia. Acima do limite, somente a lista MUST rolar, mantendo cabeçalho, busca, Mais, ações expandidas e Configurações acessíveis. Redimensionar MUST preservar ancoragem, foco/cursor e o estado autorizado.
+O app MUST iniciar bloqueado, com um único ícone na barra de menus e sem janela de gerenciamento aberta. Acionar o ícone com sessão válida MUST apresentar controles nativos imediatamente abaixo dele, dentro da área disponível do monitor correspondente. A aparência MUST acompanhar tema e acessibilidade do sistema. Escape, novo clique no ícone ou clique fora MUST ocultar o painel; fechá-lo MUST manter o app em execução.
 
 #### Scenario: One account and an overflowing list
 
@@ -39,9 +51,18 @@ A altura MUST acompanhar a quantidade de linhas visíveis, inclusive após filtr
 - **WHEN** o ícone é acionado com sessão válida em um monitor de escala diferente
 - **THEN** o painel aparece abaixo daquele ícone, dentro do monitor e sem primeiro aparecer no centro da tela
 
+### Requirement: Adaptive anchored native panel size
+
+A altura MUST acompanhar as linhas visíveis, inclusive após filtrar, até o máximo atual de 480 pontos. Poucas contas MUST NOT reservar a área de uma lista cheia. Acima do limite, só a lista MUST rolar, mantendo cabeçalho, busca, Mais, ações expandidas e Configurações acessíveis. Redimensionar MUST preservar ancoragem, foco/cursor e estado autorizado.
+
+#### Scenario: Resize after filtering
+
+- **WHEN** o número de resultados visíveis muda pelo filtro
+- **THEN** a altura acompanha as linhas até o limite, com rolagem só na lista e sem perder ancoragem, foco/cursor ou estado autorizado
+
 ### Requirement: One authentication attempt per explicit activation
 
-Acionar o ícone enquanto bloqueado MUST solicitar imediatamente desbloqueio nativo por Touch ID ou senha do macOS, sem exigir um botão intermediário. Somente uma tentativa MUST permanecer ativa; cliques adicionais durante essa tentativa MUST NOT criar outro diálogo. Sucesso MUST apresentar a lista e permitir interação; cancelamento, recusa ou falha MUST manter o cofre bloqueado, sem ler credenciais nem iniciar outra tentativa. Timers, atualização de códigos, foco, retorno de suspensão e eventos de estado MUST NOT solicitar autenticação automaticamente.
+Acionar o ícone bloqueado MUST iniciar imediatamente Touch ID ou senha nativa do macOS, sem botão intermediário. MUST haver só uma tentativa ativa; cliques adicionais MUST NOT criar outro diálogo. Sucesso MUST mostrar a lista interativa. Cancelamento, recusa ou falha MUST manter o cofre bloqueado, sem ler credenciais ou repetir tentativa. Timers, atualização de códigos, foco, retorno de suspensão e eventos de estado MUST NOT autenticar automaticamente.
 
 #### Scenario: Successful unlock from the icon
 
@@ -79,11 +100,7 @@ A lista MUST apresentar serviço, conta e código TOTP com validade textual, res
 
 ### Requirement: Compact rows and quiet secondary controls
 
-Linhas OTP MUST usar altura compacta de 44 pontos, preservando serviço/conta, código e ação HOTP sem sobreposição. Mais MUST usar fonte menor em negrito e cor terciária do sistema, mantendo as outras ações com contraste normal e respeitando tema/acessibilidade. A instrução permanente “Clique em um código para copiar.” MUST ser removida sem reservar uma linha vazia. Cópia concluída e ainda autorizada MUST deixar o texto do OTP atual verde por dois segundos, sem mensagem visível nem redimensionar o painel; copiar novamente MUST reiniciar o prazo, inclusive ao trocar de conta. Timers antigos MUST NOT retirar uma confirmação mais recente. Erros MUST continuar legíveis. Feedback MUST ser descartado ao ocultar/resetar, sem reaparecer na reabertura. Confirmação de cópia MUST continuar disponível por anúncio não visual de acessibilidade. O código do próximo período MUST aparecer abaixo do TOTP com fonte menor e contraste secundário; HOTP MUST manter geração somente por ação explícita.
-
-Passar o mouse MUST destacar a linha inteira com fundo arredondado nativo, inclusive quando o ponteiro está sobre nome/código. Sair MUST retirar o hover; navegação por teclado MUST preservar seleção visível. Hover MUST NOT copiar, gerar códigos, ler o cofre nem renovar a sessão. Ocultar/resetar MUST limpar hover.
-
-O próximo TOTP MUST ser calculado somente no snapshot nativo autorizado, com período/algoritmo/dígitos da conta e a mesma leitura usada pelo código atual. MUST NOT ser incluído no DTO IPC web comum nem gerar uma leitura adicional do Keychain. A cópia principal MUST continuar recalculando o código atual. Ocultar ou revogar MUST retirar atual/próximo da apresentação. HOTP MUST NOT antecipar ou consumir outro contador.
+Linhas OTP MUST ter 44 pontos, preservando serviço/conta, código e ação HOTP sem sobreposição. Mais MUST usar fonte menor em negrito e cor terciária do sistema; as outras ações MUST manter contraste normal e respeitar tema/acessibilidade. A instrução permanente “Clique em um código para copiar.” MUST ser removida sem reservar linha vazia. Erros MUST continuar legíveis.
 
 #### Scenario: Next code becomes current
 
@@ -100,11 +117,36 @@ O próximo TOTP MUST ser calculado somente no snapshot nativo autorizado, com pe
 - **WHEN** há contas sem feedback pendente
 - **THEN** nenhuma instrução de cópia nem espaço dedicado a ela aparece; uma cópia explícita recebe confirmação pela cor durante dois segundos, sem linha de mensagem
 
+### Requirement: Authorized copy confirmation
+
+Cópia concluída e ainda autorizada MUST deixar o texto do OTP atual verde por dois segundos, sem mensagem visível nem redimensionar o painel. Nova cópia MUST reiniciar o prazo, inclusive ao trocar de conta; timers antigos MUST NOT retirar confirmação mais recente. Feedback MUST ser descartado ao ocultar/resetar, sem reaparecer na reabertura. A confirmação MUST continuar disponível por anúncio não visual de acessibilidade.
+
+#### Scenario: Copy again before feedback expires
+
+- **WHEN** outra cópia autorizada termina antes do feedback anterior expirar, inclusive para outra conta
+- **THEN** o novo feedback dura dois segundos, é anunciado de forma não visual e não é removido pelo timer antigo nem redimensiona o painel
+
+### Requirement: Passive native row hover
+
+Passar o mouse MUST destacar a linha inteira com fundo arredondado nativo, inclusive sobre nome/código. Sair MUST retirar o hover; navegação por teclado MUST preservar seleção visível. Hover MUST NOT copiar, gerar códigos, ler o cofre nem renovar a sessão. Ocultar/resetar MUST limpar hover.
+
+#### Scenario: Hide a hovered row
+
+- **WHEN** o painel é ocultado ou resetado com hover numa linha
+- **THEN** o hover é limpo sem copiar, gerar códigos, ler o cofre ou renovar a sessão
+
+### Requirement: Authorized next TOTP preview
+
+O próximo TOTP MUST aparecer abaixo do atual, com fonte menor e contraste secundário. MUST ser calculado só no snapshot nativo autorizado, com período/algoritmo/dígitos da conta e a mesma leitura do atual, sem leitura extra do Keychain nem inclusão no DTO IPC web comum. A cópia principal MUST recalcular o atual. Ocultar ou revogar MUST retirar ambos da apresentação. HOTP MUST NOT antecipar/consumir contador e MUST manter geração só por ação explícita.
+
+#### Scenario: Prepare a native TOTP preview
+
+- **WHEN** um snapshot nativo autorizado calcula o TOTP atual e o próximo
+- **THEN** ambos usam os parâmetros da conta e a mesma leitura; a prévia não entra no DTO IPC web comum nem antecipa contadores HOTP
+
 ### Requirement: Native search and keyboard interaction
 
-O painel MUST oferecer campo de busca nativo que filtre serviço e conta enquanto o usuário digita, sem diferenciar maiúsculas/minúsculas ou acentos. MUST permitir focar a busca por teclado, navegar nos resultados, copiar a seleção e acessar Mais com nomes e foco acessíveis. A busca MUST NOT persistir histórico. Busca sem resultado e cofre vazio MUST ter mensagens distintas e manter Mais disponível. Rótulos importados MUST ser tratados como texto.
-
-A busca MUST ficar desativada quando não há contas no cofre e voltar a ficar ativa após o primeiro cadastro/importação. Uma busca sem resultados em um cofre com contas MUST continuar editável. Com busca desativada, o foco MUST poder alcançar Mais e Bloquear.
+O painel MUST oferecer busca nativa de serviço e conta enquanto o usuário digita, sem distinguir maiúsculas/minúsculas ou acentos. MUST permitir focar a busca por teclado, navegar resultados, copiar seleção e acessar Mais com nomes e foco acessíveis. A busca MUST NOT persistir histórico. Busca sem resultado e cofre vazio MUST ter mensagens distintas e manter Mais disponível. Rótulos importados MUST ser tratados como texto.
 
 #### Scenario: Filter and activate from the keyboard
 
@@ -116,13 +158,18 @@ A busca MUST ficar desativada quando não há contas no cofre e voltar a ficar a
 - **WHEN** a busca não encontra uma conta, inclusive após importar rótulos contendo marcação
 - **THEN** o app informa ausência de resultados, preserva as ações do rodapé e não interpreta rótulos como conteúdo executável
 
+### Requirement: Search availability for an empty vault
+
+A busca MUST ficar desativada quando não há contas no cofre e voltar a ficar ativa após o primeiro cadastro/importação. Uma busca sem resultados num cofre com contas MUST continuar editável. Com busca desativada, o foco MUST poder alcançar Mais e Bloquear.
+
+#### Scenario: Add the first account
+
+- **WHEN** o cofre vazio recebe a primeira conta por cadastro ou importação
+- **THEN** a busca antes desativada volta a ficar ativa; um filtro sem resultados continua editável, e Mais/Bloquear são alcançáveis mesmo quando a busca está desativada
+
 ### Requirement: Native More accordion and fixed Settings footer
 
-Mais MUST expandir/recolher uma seção nativa dentro do mesmo painel, com as ações Nova entrada, Escanear QR da tela, Importar, Exportar e Sair. MUST iniciar recolhido, indicar o estado por chevron e expô-lo à acessibilidade. As ações MUST seguir a ordem visual, alinhar sua margem esquerda à de Mais e ser alcançáveis por teclado somente quando expandidas. Recolher com foco numa ação MUST retornar o foco a Mais. Expandir/recolher MUST NOT fechar o painel, apagar a busca ou consumir HOTP.
-
-Configurações MUST permanecer visível como última opção, fora da seção expansível e da lista rolável, separada das demais ações e disponível com Mais recolhido ou expandido. Nenhuma ação MUST ter reticências. A altura MUST crescer quando houver espaço até 480 pontos; nesse limite, a lista OTP MUST reduzir sua viewport e continuar rolável sem ocultar ações ou Configurações.
-
-Bloquear MUST ficar acessível por um botão com cadeado e texto “Bloquear”, com nome acessível, ícone junto ao texto e margens simétricas, alinhado à direita do cabeçalho acima da busca, sem duplicação em Mais. Bloquear e Sair MUST funcionar independentemente da janela web. Sair MUST revogar a sessão e encerrar o processo; as ações de gerenciamento MUST direcionar à seção correspondente de uma única janela.
+Mais MUST expandir/recolher uma seção nativa no mesmo painel com Nova entrada, Escanear QR da tela, Importar, Exportar e Sair. MUST iniciar recolhido, indicar estado por chevron e expô-lo à acessibilidade. As ações MUST seguir ordem visual, alinhar a margem esquerda a Mais e ser alcançáveis por teclado só quando expandidas. Recolher com foco numa ação MUST retorná-lo a Mais. Expandir/recolher MUST NOT fechar o painel, apagar busca ou consumir HOTP.
 
 #### Scenario: Expand and choose an action
 
@@ -144,9 +191,27 @@ Bloquear MUST ficar acessível por um botão com cadeado e texto “Bloquear”,
 - **WHEN** a janela web não responde e o usuário aciona Bloquear no cabeçalho nativo
 - **THEN** a sessão é revogada e o painel deixa de revelar contas e códigos
 
+### Requirement: Fixed native Settings footer and expansion sizing
+
+Configurações MUST ser a última opção visível, fora da expansão e da lista rolável, separada das demais ações e disponível com Mais recolhido ou expandido. Nenhuma ação MUST ter reticências. A altura MUST crescer quando houver espaço até 480 pontos; no limite, a lista OTP MUST reduzir sua viewport e continuar rolável sem ocultar ações ou Configurações.
+
+#### Scenario: Expand an overflowing panel
+
+- **WHEN** Mais é expandido com muitas contas e a altura chega ao limite
+- **THEN** a lista reduz a viewport e continua rolável; ações e Configurações permanecem visíveis, sem reticências
+
+### Requirement: Independent native security and management actions
+
+Bloquear MUST ter cadeado e texto “Bloquear”, nome acessível, ícone junto ao texto e margens simétricas, alinhado à direita do cabeçalho acima da busca, sem duplicação em Mais. Bloquear e Sair MUST funcionar sem depender da janela web. Sair MUST revogar a sessão e encerrar o processo; ações de gerenciamento MUST direcionar à seção correspondente de uma única janela.
+
+#### Scenario: Use native actions while management is unresponsive
+
+- **WHEN** a janela web não responde e o usuário escolhe Bloquear ou Sair
+- **THEN** a ação nativa revoga a sessão; Sair encerra o processo, sem depender da janela web
+
 ### Requirement: Short lived presentation and shared revocation
 
-Busca, rolagem, seleção, expansão de Mais e foco do painel MUST ser conservados somente em memória por menos de 30 segundos oculto, na mesma sessão autorizada. Códigos MUST ser removidos da apresentação ao ocultar e recalculados após revalidar a sessão na reabertura, sem consumir HOTP. Ao completar 30 segundos oculto, bloquear, expirar ou suspender, o estado de retomada MUST ser descartado. Ocultações repetidas MUST NOT renovar o prazo. Um bloqueio com painel aberto MUST retirar os dados sem iniciar novo prompt.
+Busca, rolagem, seleção, expansão de Mais e foco MUST permanecer só em memória por menos de 30 segundos oculto, na mesma sessão autorizada. Códigos MUST sair da apresentação ao ocultar e ser recalculados após revalidar a sessão na reabertura, sem consumir HOTP. Após 30 segundos oculto, bloqueio, expiração ou suspensão, a retomada MUST ser descartada. Ocultações repetidas MUST NOT renovar o prazo. Bloquear com painel aberto MUST retirar dados sem novo prompt.
 
 #### Scenario: Reopen before the deadline
 

@@ -78,7 +78,7 @@ O app MUST rejeitar backups acima de 5 MiB, mais de 1000 entradas OTP, mais de 3
 
 ### Requirement: Explicit compatible export
 
-O app MUST exportar as contas selecionadas em JSON compatível com a extensão de referência, preservando os parâmetros suportados. O padrão MUST ser backup criptografado v3 com senha fornecida e confirmada para aquela operação; a senha MUST NOT ser persistida. Exportar MUST exigir nova autenticação nativa, destino escolhido pelo usuário e gravação pelo backend, retornando somente status. Exportação em texto claro MUST exigir escolha separada e reconhecimento explícito de que o arquivo conterá seeds.
+O app MUST exportar contas selecionadas em JSON compatível com a extensão de referência, preservando os parâmetros suportados. O padrão MUST ser backup criptografado v3 com senha fornecida e confirmada para aquela operação; a senha MUST NOT ser persistida. Exportar MUST exigir nova autenticação nativa, destino escolhido pelo usuário e gravação pelo backend, retornando somente status. Exportação em texto claro MUST exigir escolha separada e reconhecimento explícito de que o arquivo contém seeds.
 
 #### Scenario: Encrypted round trip
 - **WHEN** contas TOTP/HOTP são exportadas com senha em formato v3 e o arquivo é importado pela extensão de referência

@@ -6,7 +6,7 @@ Proteger os segredos das contas e limitar sua utilização a sessões autorizada
 
 ### Requirement: Native protected persistence
 
-O app MUST persistir seeds e registros sensíveis exclusivamente em itens do Keychain tradicional do macOS, com ACL que confie no aplicativo criador para operações sensíveis. O funcionamento MUST NOT exigir conta Apple, perfil de provisionamento ou entitlements do data protection Keychain. Seeds MUST NOT ser persistidos em storage do webview, arquivos de preferências, logs ou arquivos temporários. A única saída de seeds para um arquivo MUST ser uma exportação explicitamente autorizada conforme a capacidade de compatibilidade.
+Seeds e registros sensíveis MUST persistir só no Keychain tradicional do macOS, com ACL que confie no app criador para operações sensíveis. O app MUST NOT exigir conta Apple, perfil de provisionamento ou entitlements do data protection Keychain. Seeds MUST NOT persistir em storage do webview, preferências, logs ou temporários. A única saída de seeds para arquivo MUST ser exportação explicitamente autorizada conforme a capacidade de compatibilidade.
 
 #### Scenario: Successful account storage
 - **WHEN** uma conta é cadastrada e o app é reiniciado
@@ -18,7 +18,7 @@ O app MUST persistir seeds e registros sensíveis exclusivamente em itens do Key
 
 ### Requirement: Native session authentication
 
-O desbloqueio MUST exigir avaliação bem-sucedida de LocalAuthentication no core nativo antes de permitir leitura de credenciais pelo aplicativo. O app MUST oferecer Touch ID quando disponível e autenticação nativa pela senha do macOS como fallback. Cancelamento, recusa ou falha MUST manter o cofre bloqueado sem ler seus seeds; uma senha mestre própria MUST NOT ser requisito para consultas normais. A autorização MUST ser produzida e mantida pelo backend, sem aceitar booleanos ou provas de sucesso fornecidos pelo frontend. O contrato MUST distinguir o bloqueio de sessão do aplicativo da ACL do Keychain: os itens não exigem biometria independentemente do processo autorizado.
+O desbloqueio MUST exigir LocalAuthentication bem-sucedido no core nativo antes de ler credenciais. O app MUST oferecer Touch ID quando disponível e senha nativa do macOS como fallback. Cancelamento, recusa ou falha MUST manter o cofre bloqueado sem ler seeds. Consultas normais MUST NOT exigir senha mestre própria.
 
 #### Scenario: Touch ID authorizes the application session
 - **WHEN** o usuário solicita desbloqueio e LocalAuthentication aprova Touch ID no backend
@@ -35,6 +35,15 @@ O desbloqueio MUST exigir avaliação bem-sucedida de LocalAuthentication no cor
 #### Scenario: Frontend supplies a forged authentication result
 - **WHEN** um cliente tenta fornecer um booleano de sucesso ou invocar uma operação de conta sem autenticação nativa
 - **THEN** a operação é recusada e nenhuma leitura de credencial do Keychain é executada
+
+### Requirement: Backend authorization and Keychain boundary
+
+A autorização MUST ser produzida e mantida pelo backend, sem aceitar booleanos ou provas de sucesso fornecidos pelo frontend. O contrato MUST distinguir o bloqueio de sessão do app da ACL do Keychain: os itens não exigem biometria independentemente do processo autorizado.
+
+#### Scenario: Inspect the authorization contract
+
+- **WHEN** a interface apresenta ou solicita autorização para acessar contas
+- **THEN** a decisão permanece no backend e o contrato distingue a sessão do app da proteção dos itens do Keychain
 
 ### Requirement: Bounded authorization session
 

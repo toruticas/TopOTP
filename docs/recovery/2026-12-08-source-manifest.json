@@ -1,0 +1,18 @@
+{
+  "baseCommit": "fba605b90d32a9bd7163c8ba496751b5e59f9596",
+  "approvedInstalledExecutableSHA256": "3a2963fdd3d0d594784ef5c79aa0f4ad38087a7cb22bc09b5374eaf37ddc4ae2",
+  "reconstructionIsCryptographicProofOfOldSource": false,
+  "recoveredFilesSHA256": {
+    "src-tauri/src/platform/macos/panel.rs": "baaed21517d017d2cd2855cbe028a7654dfc568e2d7a1f324a64bdf826aec7c2",
+    "src-tauri/src/platform/macos/quick_access/layout.rs": "2fba0c635849c20f4855169845e9480554da78fa24d9b8002869302965d39658",
+    "src-tauri/src/platform/macos/quick_access/surface.rs": "f01d64e03b6a065f11dadf6e38263bf22281788a7aed48b8e796fbfc4bdc16ae",
+    "src-tauri/src/platform/macos/quick_access/appearance.rs": "f81aec418160d0d37ae87804b567e60f624bc7498ddc810db630621f9b5c1ea6",
+    "src-tauri/src/shell.rs": "29ff0503c09413733c11cfdae395fe3c508cf0df7f2f12404ab97d061f6e5dfb",
+    "src-tauri/src/platform/macos/quick_access/mod.rs": "6b09bbaeb451a4666a4f2b4887b3d4fd20c81bec8fd368d98819ff1493b3a59e",
+    "src-tauri/src/application/core.rs": "a2ddf31b3a3d965bd44695a59a2f0afefe4b7075872e0bcba98e3b281e63f6c3",
+    "src-tauri/src/application/core_tests.rs": "619788fd9b23a9c1b1c692fc4b5649110c2230b415b8d7ac5ff6a8777ef770ac",
+    "src-tauri/src/platform/macos/quick_access/probe.rs": "6f7f2d63586be72743c4201584969bd3fa5ea9d6511f857463f8143281be95da",
+    "src-tauri/src/platform/macos/quick_access/probe/refinements.rs": "c6ecac4700d91d9f122cb381c75d91a9801876067e7db1e26b808015d82f3e8f"
+  },
+  "excluded": "Uncommitted React and session settings work after native refinements"
+}

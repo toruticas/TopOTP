@@ -9,17 +9,20 @@ use objc2::{
 };
 use objc2_app_kit::*;
 use objc2_foundation::{
-    MainThreadMarker, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRange,
-    NSRect, NSRectEdge, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    MainThreadMarker, NSDictionary, NSNumber, NSObjectProtocol, NSPoint, NSRange, NSRect,
+    NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
     rc::Rc,
     time::{Duration, Instant},
 };
+mod appearance;
 mod controls;
 mod layout;
+mod surface;
 use controls::{RowView, lock_button};
+use surface::Surface;
 
 #[derive(Clone)]
 pub struct Row {
@@ -38,11 +41,16 @@ pub enum MenuAction {
     Settings,
     Quit,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyKind {
+    Current,
+    Next,
+}
 pub enum Action {
     Hidden,
     Dismiss,
     Interact,
-    Copy(String),
+    Copy(String, CopyKind),
     Next(String),
     Menu(MenuAction),
 }
@@ -64,9 +72,38 @@ struct RowControls {
     remaining: Retained<NSTextField>,
     next: Option<Retained<NSButton>>,
 }
+fn copy_color(kind: CopyKind, secondary: bool) -> Retained<NSColor> {
+    let green = match kind {
+        CopyKind::Current => NSColor::systemGreenColor(),
+        CopyKind::Next => NSColor::systemYellowColor(),
+    };
+    // Blend toward the semantic background as well as lowering opacity: some
+    // native button styles emphasize their tint, so alpha alone is too vivid.
+    green
+        .blendedColorWithFraction_ofColor(0.25, &NSColor::controlBackgroundColor())
+        .unwrap_or(green)
+        .colorWithAlphaComponent(if secondary { 0.50 } else { 0.78 })
+}
+impl RowControls {
+    fn set_copied(&self, copied: Option<CopyKind>) {
+        let primary = copied.map(|kind| copy_color(kind, false));
+        let secondary = if let Some(kind) = copied {
+            copy_color(kind, true)
+        } else {
+            NSColor::secondaryLabelColor()
+        };
+        self.name.setContentTintColor(primary.as_deref());
+        self.code.setContentTintColor(primary.as_deref());
+        self.remaining.setTextColor(Some(&secondary));
+        if let Some(next) = &self.next {
+            next.setContentTintColor(primary.as_deref());
+        }
+    }
+}
 struct Ivars {
     callback: Callback,
-    popover: OnceCell<Weak<NSPopover>>,
+    surface: OnceCell<Weak<Surface>>,
+    content: OnceCell<Retained<NSView>>,
     title: OnceCell<Retained<NSTextField>>,
     lock: OnceCell<Retained<NSButton>>,
     search: OnceCell<Retained<NSSearchField>>,
@@ -76,11 +113,12 @@ struct Ivars {
     settings: OnceCell<Retained<NSButton>>,
     section_separator: OnceCell<Retained<NSBox>>,
     expanded: Cell<bool>,
+    animate_layout: Cell<bool>,
     scroll: OnceCell<Retained<NSScrollView>>,
     document: OnceCell<Retained<NSView>>,
     message: OnceCell<Retained<NSTextField>>,
     notice: RefCell<Option<(String, Instant)>>,
-    copied: RefCell<Option<(String, Instant)>>,
+    copied: RefCell<Option<(String, CopyKind, Instant)>>,
     rows: RefCell<Vec<Row>>,
     controls: RefCell<Vec<RowControls>>,
     selected: Cell<Option<usize>>,
@@ -113,20 +151,10 @@ define_class!(
     }
 );
 define_class!(
-    // SAFETY: The retained popover owns the controller and its delegate targets.
+    // SAFETY: The retained panel owns the controller and its control targets.
     #[unsafe(super = NSViewController)] #[thread_kind = MainThreadOnly] #[ivars = Ivars]
     struct Controller;
     unsafe impl NSObjectProtocol for Controller {}
-    unsafe impl NSPopoverDelegate for Controller {
-        #[unsafe(method(popoverWillClose:))]
-        fn closing(&self, _: &NSNotification) { self.save_focus(); }
-        #[unsafe(method(popoverDidClose:))]
-        fn closed(&self, _: &NSNotification) {
-            if self.ivars().hidden_at.get().is_none() { self.ivars().hidden_at.set(Some(Instant::now())); }
-            self.clear_codes();
-            (self.ivars().callback)(Action::Hidden);
-        }
-    }
     unsafe impl NSTextFieldDelegate for Controller {}
     unsafe impl NSSearchFieldDelegate for Controller {}
     unsafe impl NSControlTextEditingDelegate for Controller {
@@ -214,7 +242,8 @@ impl Controller {
     fn new(mtm: MainThreadMarker, callback: Callback) -> Retained<Self> {
         let allocated = Self::alloc(mtm).set_ivars(Ivars {
             callback,
-            popover: OnceCell::new(),
+            surface: OnceCell::new(),
+            content: OnceCell::new(),
             title: OnceCell::new(),
             lock: OnceCell::new(),
             search: OnceCell::new(),
@@ -224,6 +253,7 @@ impl Controller {
             settings: OnceCell::new(),
             section_separator: OnceCell::new(),
             expanded: Cell::new(false),
+            animate_layout: Cell::new(false),
             scroll: OnceCell::new(),
             document: OnceCell::new(),
             message: OnceCell::new(),
@@ -366,7 +396,12 @@ impl Controller {
         root.addSubview(&section_separator);
         root.addSubview(&settings_separator);
         root.addSubview(&settings);
-        this.setView(&root);
+        let background = appearance::background(mtm, &root);
+        this.setView(&background);
+        this.ivars()
+            .content
+            .set(Retained::into_super(root))
+            .unwrap();
         this.ivars().title.set(title).unwrap();
         this.ivars().lock.set(lock).unwrap();
         this.ivars().search.set(search).unwrap();
@@ -389,11 +424,18 @@ impl Controller {
     }
     fn layout(&self, count: usize, message: bool) {
         let expanded = self.ivars().expanded.get();
-        let layout = layout::panel(count, expanded, message);
+        let surface = self.ivars().surface.get().and_then(Weak::load);
+        let available = surface
+            .as_ref()
+            .map_or(f64::INFINITY, |host| host.available_height());
+        let layout = layout::panel(count, expanded, message, available);
         let size = layout.size;
-        // Resize the host before its view so AppKit observes the actual change.
-        if let Some(popover) = self.ivars().popover.get().and_then(Weak::load) {
-            popover.setContentSize(size);
+        // NSWindow consults the controller's preferred size while constraining
+        // its frame; publish it first to avoid restoring the previous height.
+        self.setPreferredContentSize(size);
+        // Keep the upper edge anchored while filtering or expanding the menu.
+        if let Some(surface) = surface {
+            surface.resize(size, self.ivars().animate_layout.replace(false));
         }
         self.view().setFrameSize(size);
         self.ivars()
@@ -437,7 +479,6 @@ impl Controller {
             .setAccessibilityExpanded(expanded);
         self.update_more_arrow();
         self.update_key_loop();
-        self.setPreferredContentSize(size);
     }
     fn toggle_more(&self) {
         if self.ivars().expanded.get()
@@ -454,6 +495,7 @@ impl Controller {
             window.makeFirstResponder(Some(&**self.ivars().more.get().unwrap()));
         }
         self.ivars().expanded.set(!self.ivars().expanded.get());
+        self.ivars().animate_layout.set(true);
         (self.ivars().callback)(Action::Interact);
         self.render(false);
     }
@@ -508,10 +550,29 @@ impl Controller {
             self.select(index);
         }
         (self.ivars().callback)(Action::Interact);
+        let modifiers = NSApplication::sharedApplication(self.mtm())
+            .currentEvent()
+            .map_or(NSEventModifierFlags::empty(), |event| event.modifierFlags());
+        let kind = self
+            .ivars()
+            .rows
+            .borrow()
+            .iter()
+            .find(|row| row.account.id == id)
+            .map_or(CopyKind::Current, |row| {
+                if row.account.kind == OtpKind::Totp
+                    && modifiers
+                        .intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Shift)
+                {
+                    CopyKind::Next
+                } else {
+                    CopyKind::Current
+                }
+            });
         (self.ivars().callback)(if next {
             Action::Next(id)
         } else {
-            Action::Copy(id)
+            Action::Copy(id, kind)
         });
     }
     fn activate(&self, index: usize, next: bool) {
@@ -527,7 +588,7 @@ impl Controller {
             (self.ivars().callback)(if next {
                 Action::Next(id)
             } else {
-                Action::Copy(id)
+                Action::Copy(id, CopyKind::Current)
             });
         }
     }
@@ -658,9 +719,18 @@ impl Controller {
         for row in self.ivars().controls.borrow().iter() {
             row.background.set_hovered(false);
             row.code.setTitle(&string("— — —"));
-            row.code.setContentTintColor(None);
+            row.set_copied(None);
             row.code.setToolTip(None);
             row.remaining.setStringValue(&string(""));
+        }
+    }
+    fn collapse_hidden(&self) {
+        if self.ivars().expanded.replace(false) {
+            if matches!(*self.ivars().focused.borrow(), Focus::Action(_)) {
+                *self.ivars().focused.borrow_mut() = Focus::More;
+            }
+            self.ivars().animate_layout.set(false);
+            self.render(false);
         }
     }
     fn reset(&self) {
@@ -869,16 +939,11 @@ impl Controller {
                 .copied
                 .borrow()
                 .as_ref()
-                .is_some_and(|(id, at)| {
+                .filter(|(id, _, at)| {
                     id == &row.account.id && at.elapsed() < Duration::from_secs(2)
-                });
-            if copied {
-                control
-                    .code
-                    .setContentTintColor(Some(&NSColor::systemGreenColor()));
-            } else {
-                control.code.setContentTintColor(None);
-            }
+                })
+                .map(|(_, kind, _)| *kind);
+            control.set_copied(copied);
             let preview = row
                 .next_code
                 .as_deref()
@@ -886,8 +951,8 @@ impl Controller {
                     let formatted =
                         format!("{} {}", &code[..code.len() / 2], &code[code.len() / 2..]);
                     match row.remaining {
-                        Some(seconds) => format!("Próximo: {formatted} · {seconds} s"),
-                        None => format!("Próximo: {formatted}"),
+                        Some(seconds) => format!("{formatted} · {seconds} s"),
+                        None => formatted,
                     }
                 })
                 .unwrap_or_default();
@@ -902,34 +967,32 @@ impl Controller {
 }
 struct Panel {
     controller: Retained<Controller>,
-    popover: Retained<NSPopover>,
+    surface: Retained<Surface>,
 }
 thread_local! { static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) }; }
 pub fn install(callback: Callback) {
     let mtm = MainThreadMarker::new().expect("AppKit requires the main thread");
     let controller = Controller::new(mtm, callback);
-    let popover = NSPopover::new(mtm);
-    popover.setContentViewController(Some(&controller));
-    popover.setContentSize(layout::panel(0, false, true).size);
+    let surface = Surface::new(mtm, &controller);
     controller
         .ivars()
-        .popover
-        .set(Weak::from_retained(&popover))
+        .surface
+        .set(Weak::from_retained(&surface))
         .ok()
         .unwrap();
-    popover.setBehavior(NSPopoverBehavior::Transient);
-    popover.setAnimates(false);
-    popover.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     PANEL.with(|slot| {
         *slot.borrow_mut() = Some(Panel {
             controller,
-            popover,
+            surface,
         })
     });
 }
 pub fn show(anchor: &NSStatusBarButton, rows: Vec<Row>, epoch: &str) {
     PANEL.with(|slot| {
         if let Some(panel) = slot.borrow().as_ref() {
+            if !panel.surface.set_anchor(anchor) {
+                return;
+            }
             let ivars = panel.controller.ivars();
             if *ivars.epoch.borrow() != epoch
                 || ivars
@@ -943,18 +1006,8 @@ pub fn show(anchor: &NSStatusBarButton, rows: Vec<Row>, epoch: &str) {
             ivars.hidden_at.set(None);
             *ivars.rows.borrow_mut() = rows;
             panel.controller.render(false);
-            panel.popover.showRelativeToRect_ofView_preferredEdge(
-                anchor.bounds(),
-                anchor,
-                NSRectEdge::MinY,
-            );
-            // A reopened popover can restore its cached hidden content size.
-            panel
-                .popover
-                .setContentSize(panel.controller.preferredContentSize());
-            if let Some(window) = ivars.search.get().unwrap().window() {
-                window.makeKeyAndOrderFront(None);
-                panel.controller.restore_focus(&window);
+            if panel.surface.show_below() {
+                panel.controller.restore_focus(&panel.surface);
             }
         }
     });
@@ -962,7 +1015,7 @@ pub fn show(anchor: &NSStatusBarButton, rows: Vec<Row>, epoch: &str) {
 pub fn update(rows: Vec<Row>, epoch: &str) {
     PANEL.with(|slot| {
         if let Some(panel) = slot.borrow().as_ref()
-            && panel.popover.isShown()
+            && panel.surface.isVisible()
             && *panel.controller.ivars().epoch.borrow() == epoch
         {
             *panel.controller.ivars().rows.borrow_mut() = rows;
@@ -971,9 +1024,9 @@ pub fn update(rows: Vec<Row>, epoch: &str) {
     });
 }
 pub fn hide() {
-    let popover = PANEL.with(|slot| slot.borrow().as_ref().map(|panel| panel.popover.clone()));
-    if let Some(popover) = popover {
-        popover.close();
+    let surface = PANEL.with(|slot| slot.borrow().as_ref().map(|panel| panel.surface.clone()));
+    if let Some(surface) = surface {
+        surface.hide();
     }
 }
 pub fn reset() {
@@ -987,7 +1040,7 @@ pub fn reset() {
 pub fn expire_hidden() {
     PANEL.with(|slot| {
         if let Some(panel) = slot.borrow().as_ref()
-            && !panel.popover.isShown()
+            && !panel.surface.isVisible()
             && panel
                 .controller
                 .ivars()
@@ -1000,11 +1053,11 @@ pub fn expire_hidden() {
     });
 }
 /// Called only after a successful, still-authorized clipboard operation.
-pub fn copied(id: &str) {
+pub fn copied(id: &str, kind: CopyKind) {
     let controller = PANEL.with(|slot| {
         slot.borrow()
             .as_ref()
-            .filter(|panel| panel.popover.isShown())
+            .filter(|panel| panel.surface.isVisible())
             .map(|panel| panel.controller.clone())
     });
     let Some(controller) = controller else {
@@ -1021,11 +1074,15 @@ pub fn copied(id: &str) {
     }
     let ticket = Instant::now();
     controller.ivars().notice.borrow_mut().take();
-    *controller.ivars().copied.borrow_mut() = Some((id.into(), ticket));
+    *controller.ivars().copied.borrow_mut() = Some((id.into(), kind, ticket));
     controller.render(false);
 
     // A nonvisual announcement keeps confirmation available to VoiceOver.
-    let announcement = string("Código copiado");
+    let announcement = string(if kind == CopyKind::Next {
+        "Próximo código copiado"
+    } else {
+        "Código copiado"
+    });
     let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::Medium.0);
     // SAFETY: A main-thread view and Apple's documented key/value types.
     unsafe {
@@ -1047,7 +1104,7 @@ pub fn copied(id: &str) {
                 .copied
                 .borrow()
                 .as_ref()
-                .is_some_and(|(_, at)| *at == ticket);
+                .is_some_and(|(_, _, at)| *at == ticket);
             if current {
                 controller.ivars().copied.borrow_mut().take();
                 controller.render(false);
@@ -1064,7 +1121,7 @@ pub fn copied(id: &str) {
 pub fn notice(text: &str) {
     PANEL.with(|slot| {
         if let Some(panel) = slot.borrow().as_ref()
-            && panel.popover.isShown()
+            && panel.surface.isVisible()
         {
             *panel.controller.ivars().notice.borrow_mut() = if text.is_empty() {
                 None

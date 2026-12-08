@@ -1006,7 +1006,7 @@ fn native_next_totp_uses_one_authorized_read_and_preserves_parameters() {
 }
 
 #[test]
-fn copy_recalculates_totp_when_the_visible_code_has_expired() {
+fn copy_recalculates_current_and_next_totp_at_the_period_boundary() {
     struct BoundaryClock(AtomicU64);
     impl Clock for BoundaryClock {
         fn elapsed(&self) -> Duration {
@@ -1068,12 +1068,84 @@ fn copy_recalculates_totp_when_the_visible_code_has_expired() {
             .as_deref(),
         Some("359152")
     );
+    let before = f.data.lock().unwrap().reads.load(Ordering::SeqCst);
+    core.copy_next_totp(&epoch, id).unwrap();
+    assert_eq!(*clipboard.0.lock().unwrap(), "359152");
+    assert_eq!(
+        f.data.lock().unwrap().reads.load(Ordering::SeqCst) - before,
+        1
+    );
     clock.0.store(60, Ordering::SeqCst);
+    core.copy_next_totp(&epoch, id).unwrap();
+    assert_eq!(*clipboard.0.lock().unwrap(), "969429");
     core.copy(&epoch, id).unwrap();
     assert_eq!(*clipboard.0.lock().unwrap(), "359152");
     let next_period = core.presentation_snapshot(&epoch).unwrap();
     assert_eq!(next_period.codes[0].current.code, "359152");
     assert_eq!(next_period.codes[0].next.as_deref(), Some("969429"));
+}
+#[test]
+fn next_totp_copy_has_the_same_clipboard_lifetime_and_authorization() {
+    let f = Fixture::new();
+    let epoch = f.unlock();
+    let record = crate::compatibility::uri::parse_uri(
+        "otpauth://totp/Next?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    )
+    .unwrap();
+    let id = record.id;
+    f.core
+        .authorized(&epoch, |inner| {
+            inner.vault.commit(vec![(record, false)], &[])
+        })
+        .unwrap();
+    f.core.copy_next_totp(&epoch, id).unwrap();
+    f.clock.0.store(29, Ordering::SeqCst);
+    f.core.tick();
+    assert_eq!(f.clip.0.load(Ordering::SeqCst), 0);
+    f.clock.0.store(30, Ordering::SeqCst);
+    f.core.tick();
+    assert_eq!(f.clip.0.load(Ordering::SeqCst), 1);
+    f.core.lock();
+    let before = f.data.lock().unwrap().reads.load(Ordering::SeqCst);
+    assert!(matches!(
+        f.core.copy_next_totp(&epoch, id),
+        Err(AppError::Locked)
+    ));
+    assert_eq!(f.data.lock().unwrap().reads.load(Ordering::SeqCst), before);
+    assert_eq!(f.clip.0.load(Ordering::SeqCst), 1);
+}
+#[test]
+fn next_totp_copy_never_generates_or_consumes_hotp() {
+    let f = Fixture::new();
+    let epoch = f.unlock();
+    let record = crate::compatibility::uri::parse_uri(
+        "otpauth://hotp/Explicit?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=7",
+    )
+    .unwrap();
+    let id = record.id;
+    f.core
+        .authorized(&epoch, |inner| {
+            inner.vault.commit(vec![(record, false)], &[])
+        })
+        .unwrap();
+    assert!(f.core.copy_next_totp(&epoch, id).is_err());
+    assert_eq!(
+        f.core.list(&epoch).unwrap()[0].next_counter.as_deref(),
+        Some("7")
+    );
+    let issued = f.core.hotp(&epoch, id).unwrap().code;
+    assert!(f.core.copy_next_totp(&epoch, id).is_err());
+    assert_eq!(
+        f.core.list(&epoch).unwrap()[0].next_counter.as_deref(),
+        Some("8")
+    );
+    assert_eq!(
+        f.core.presentation_snapshot(&epoch).unwrap().codes[0]
+            .current
+            .code,
+        issued
+    );
+    f.core.copy(&epoch, id).unwrap();
 }
 fn qr(value: &str) -> Zeroizing<String> {
     Zeroizing::new(value.to_owned())

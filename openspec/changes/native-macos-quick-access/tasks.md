@@ -111,7 +111,19 @@
 - [x] 16.2 Agrupar cadeado/texto no botão Bloquear com margens simétricas; usar Mais em negrito com menor contraste e alinhar as ações expandidas pela mesma margem.
 - [x] 16.3 Validar temporização real/renovação/limpeza, geometria e ações no probe nativo; executar checks e gerar/validar atualização com helper fixo antes de instalar, mantendo rollback.
 
+## 17. Recuperação da UI aprovada como v0.0.2
+
+- [x] 17.1 Preservar e verificar histórico/refs, release/assets/hashes, bundles aprovado/rejeitado e snapshot da fonte local, sem copiar dados de cofres ou chaves privadas.
+- [x] 17.2 Retirar a release/tag web rejeitada e a cópia de Applications, preservando o aplicativo nativo e os worktrees existentes.
+- [x] 17.3 Recuperar a linha nativa e seus refinamentos locais, alinhar manifests em 0.0.2 e validar runtime/probe sem incorporar React/inatividade posteriores; registrar os limites da reconstrução.
+- [x] 17.4 Executar checks de frontend/Rust/interoperabilidade/qualidade e validação OpenSpec da fonte recuperada, sem reutilizar contagens da distribuição descartada.
+- [x] 17.5 Gerar e inspecionar candidato funcional ARM, provar preservação do helper/certificado, preflight normal e upgrade com namespaces sintéticos.
+- [ ] 17.6 Corrigir a main com lease e publicar a tag/release 0.0.2 nativa, registrando substituição, origem e novos hashes; não distribuir artefato ad hoc como funcional.
+- [x] 17.7 Instalar o candidato aprovado preservando rollback e cofre pessoal; registrar versão/assinatura/helper no destino sem autenticar ou ler contas pessoais.
+
 ## Evidências em andamento
+
+- Em 08/12/2026, o usuário determinou que a UI da beta instalada é a referência de `v0.0.2` e autorizou retirar a distribuição web, corrigir o histórico e manter backup. A branch/tag arquivadas, rascunho de release e backups locais foram verificados antes da retirada. Reconstrução nativa: 82 testes Rust e 85 verificações AppKit sintéticas passaram. Procedência e limites em `docs/recovery/2026-12-08-native-baseline.md`. Pendências manuais 7.3/7.4 permanecem abertas.
 
 - Base `530bf1c` e bundles anteriores preservados; hashes em `.artifacts/native-quick-access/baseline/baseline.json`.
 - Protótipo AppKit isolado passou em ancoragem, foco/entrada de teclado no campo nativo, busca com acentos, ação de cópia sintética e manutenção do painel durante o menu Mais. Relatório em `.artifacts/native-quick-access/native-probe.json`. Não utiliza Keychain nem biometria.
