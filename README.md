@@ -4,7 +4,7 @@
 
 TopOTP is an offline TOTP and HOTP authenticator for the macOS menu bar. Unlock it with Touch ID or your Mac password, search for an account, and press Return to copy its code. No Apple account is required.
 
-[Download v0.0.2 for Apple silicon](https://github.com/toruticas/TopOTP/releases/tag/v0.0.2) · [Release notes and checksum](docs/releases/v0.0.2.md) · [Usage and recovery](docs/usage.md)
+[Download v0.0.3 for Apple silicon](https://github.com/toruticas/TopOTP/releases/tag/v0.0.3) · [Release notes and checksum](docs/releases/v0.0.3.md) · [Usage and recovery](docs/usage.md)
 
 <img src="docs/recovery/native-probe-one-expanded.png" width="380" alt="TopOTP menu bar panel showing a demo account, its current and upcoming codes, and the expanded account actions">
 
@@ -38,7 +38,7 @@ npm run tauri:dev
 
 Run `npm run tauri:build` to produce a locally signed `.app` and `.dmg`. The build is not notarized. Preserve the signing certificate, bundle identifier, and existing signed helper across upgrades to retain vault access. Ad hoc CI builds cannot access the vault.
 
-The native v0.0.2 release replaces an earlier package with the same version. If you downloaded the earlier build, check the [replacement notes](docs/recovery/2026-12-08-native-baseline.md) and verify the current checksum. The package targets macOS 13 or later on Apple silicon. Testing on macOS 13 remains pending. There is no Intel package for this release.
+The package targets macOS 13 or later on Apple silicon. Testing on macOS 13 remains pending. If you're upgrading from v0.0.2, check the [native release notes](docs/releases/v0.0.2.md) to identify the earlier package.
 
 More details in Portuguese are available in the [development guide](docs/development.md), [native panel and scanner checklist](openspec/changes/native-macos-quick-access/tasks.md), and [authenticator checklist](openspec/changes/create-macos-menu-bar-authenticator/tasks.md).
 

@@ -22,11 +22,18 @@ define_class!(
         fn draw(&self, dirty: NSRect) {
             // SAFETY: AppKit invokes drawing with the current graphics context.
             unsafe { let _: () = msg_send![super(self), drawRect: dirty]; }
-            if self.ivars().hovered.get() || self.ivars().selected.get() {
+            let selected = self.ivars().selected.get();
+            if selected || self.ivars().hovered.get() {
+                let outline = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+                    rect(1., 1., self.bounds().size.width - 2., self.bounds().size.height - 2.), 8., 8.
+                );
                 NSColor::unemphasizedSelectedContentBackgroundColor().setFill();
-                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-                    rect(0., 1., self.bounds().size.width, self.bounds().size.height - 2.), 8., 8.
-                ).fill();
+                outline.fill();
+                if selected {
+                    NSColor::keyboardFocusIndicatorColor().setStroke();
+                    outline.setLineWidth(2.);
+                    outline.stroke();
+                }
             }
         }
     }
@@ -65,6 +72,10 @@ impl RowView {
     #[cfg(feature = "native-ui-probe")]
     pub(super) fn hovered(&self) -> bool {
         self.ivars().hovered.get()
+    }
+    #[cfg(feature = "native-ui-probe")]
+    pub(super) fn selected(&self) -> bool {
+        self.ivars().selected.get()
     }
 }
 
