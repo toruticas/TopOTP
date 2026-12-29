@@ -29,6 +29,27 @@ define_class!(
         fn can_become_key(&self) -> bool { true }
         #[unsafe(method(canBecomeMainWindow))]
         fn can_become_main(&self) -> bool { false }
+        #[unsafe(method(sendEvent:))]
+        fn send_event(&self, event: &NSEvent) {
+            // Tab from the explicit HOTP control must reach More even when the
+            // system's keyboard navigation for buttons is disabled.
+            let modifiers = event.modifierFlags();
+            let shortcut_modifiers = NSEventModifierFlags::Command
+                | NSEventModifierFlags::Option
+                | NSEventModifierFlags::Control;
+            if event.r#type() == NSEventType::KeyDown
+                && !modifiers.intersects(shortcut_modifiers)
+                && event.charactersIgnoringModifiers().is_some_and(|text| {
+                    matches!(text.to_string().as_str(), "\t" | "\u{19}")
+                })
+                && let Some(controller) = self.ivars().controller.load()
+                && controller.tab_from_generate(self, modifiers.contains(NSEventModifierFlags::Shift))
+            {
+                return;
+            }
+            // SAFETY: Unhandled events continue through this window's normal responder chain.
+            unsafe { let _: () = msg_send![super(self), sendEvent: event]; }
+        }
         #[unsafe(method(resignKeyWindow))]
         fn resign_key(&self) {
             // Save the editor selection before AppKit ends field editing.

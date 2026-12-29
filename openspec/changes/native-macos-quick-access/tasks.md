@@ -121,6 +121,10 @@
 - [x] 17.6 Corrigir a main com lease e publicar a tag/release 0.0.2 nativa, registrando substituição, origem e novos hashes; não distribuir artefato ad hoc como funcional.
 - [x] 17.7 Instalar o candidato aprovado preservando rollback e cofre pessoal; registrar versão/assinatura/helper no destino sem autenticar ou ler contas pessoais.
 
+## 18. Cópia e navegação pela busca
+
+- [x] 18.1 Destacar o primeiro resultado ao abrir ou editar a busca, navegar com ↑/↓ e copiar o atual ou o próximo TOTP com Return/Shift+Return. Validar os atalhos e a retomada com eventos AppKit e contas sintéticas.
+
 ## Evidências em andamento
 
 - Em 08/12/2026, o usuário determinou que a UI da beta instalada é a referência de `v0.0.2` e autorizou retirar a distribuição web, corrigir o histórico e manter backup. A branch/tag arquivadas, rascunho de release e backups locais foram verificados antes da retirada. Reconstrução nativa: 82 testes Rust e 85 verificações AppKit sintéticas passaram. Procedência e limites em `docs/recovery/2026-12-08-native-baseline.md`. Pendências manuais 7.3/7.4 permanecem abertas.
@@ -163,3 +167,5 @@
 - Passaram 79 testes Rust, um interop e 46 checks AppKit, além de Clippy/rustfmt/Prettier/OpenSpec. Virada, parâmetros, uma leitura autorizada e recusa após lock cobertos no core; hover, prévia, limpeza, callbacks, foco, tamanhos e retomada no probe sintético. Candidato arm64 `5de9a69a…` instalado com helper `72e01246…`, inspeção/preflight normal, DMG e teste sintético de upgrade no login aprovados. Metadados opacos preservados, sem leitura/reset pessoal. Artefatos/rollback/recibo em `.artifacts/compact-panel/`; pendências manuais 7.3/7.4 continuam abertas.
 
 - Complemento 16: cópia confirmada pelo OTP verde por dois segundos, sem mensagem/resize; anúncio não visual preserva acessibilidade. Timer real, renovação, troca de conta, timers antigos e limpeza ao ocultar passaram no probe. Bloquear agrupa ícone/texto com margens simétricas; Mais usa negrito/cor terciária e as ações expandidas compartilham sua margem. Passaram 79 testes Rust, um interop, 56 checks AppKit, Clippy/rustfmt/Prettier/OpenSpec. Build arm64 `3d369abc…` instalado após inspeção, preflight normal, DMG e upgrade sintético no login aprovados; helper `72e01246…` e metadados opacos preservados, sem leitura/reset pessoal. Artefatos/rollback/recibo em `.artifacts/copy-feedback/`. Pendências manuais 7.3/7.4 continuam abertas.
+
+- Complemento 18: 96 verificações do probe AppKit com contas sintéticas passaram, incluindo Return logo após digitar, Shift+Return, Enter numérico, setas com rolagem, reordenação, busca sem resultados e Tab em Gerar próximo/Mais. A reabertura volta ao primeiro resultado e restaura o cursor quando o foco sai de uma linha e volta à busca. Relatório `.artifacts/native-quick-access/native-probe.json`. Passaram 82 testes Rust, um de interoperabilidade, 23 frontend, build web, Clippy, rustfmt, Prettier e OpenSpec. As verificações manuais 7.3/7.4 continuam abertas.

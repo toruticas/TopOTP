@@ -146,17 +146,32 @@ O próximo TOTP MUST aparecer abaixo do atual, com fonte menor e contraste secun
 
 ### Requirement: Native search and keyboard interaction
 
-O painel MUST oferecer busca nativa de serviço e conta enquanto o usuário digita, sem distinguir maiúsculas/minúsculas ou acentos. MUST permitir focar a busca por teclado, navegar resultados, copiar seleção e acessar Mais com nomes e foco acessíveis. A busca MUST NOT persistir histórico. Busca sem resultado e cofre vazio MUST ter mensagens distintas e manter Mais disponível. Rótulos importados MUST ser tratados como texto.
+A busca MUST filtrar serviço e conta em tempo real, sem distinção de caso/acentos e sem persistir histórico. Ao abrir ou editar o filtro, o primeiro resultado MUST ficar selecionado e visível. Na busca, ↑/↓ MUST mover e revelar a seleção; Return e Shift+Return MUST copiar o atual e o próximo TOTP, respectivamente. Mais MUST ser acessível por teclado e leitor de tela. Cofre vazio e busca sem resultados MUST ter mensagens distintas. Rótulos importados MUST ser tratados como texto.
 
 #### Scenario: Filter and activate from the keyboard
 
-- **WHEN** o usuário digita parte de um serviço ou conta e navega pelos resultados com o teclado
-- **THEN** os itens correspondentes aparecem imediatamente e podem ser acionados sem mouse
+- **WHEN** o usuário digita parte de um serviço ou conta e pressiona Return ou Shift+Return
+- **THEN** a cópia usa a primeira conta encontrada, ou outra selecionada pelas setas, mesmo quando só há um resultado
+
+#### Scenario: Copy a selected HOTP from the search field
+
+- **WHEN** uma conta HOTP está selecionada e o usuário pressiona Return ou Shift+Return
+- **THEN** a ação copia somente o último código emitido, quando disponível, sem gerar outro
+
+#### Scenario: Tab through a selected HOTP
+
+- **WHEN** a busca tem foco e a conta selecionada é HOTP
+- **THEN** Tab pode focar Gerar próximo, e o Tab seguinte chega a Mais sem gerar um código
+
+#### Scenario: Refresh the selected account
+
+- **WHEN** a lista é atualizada ou reordenada enquanto uma conta está selecionada
+- **THEN** a seleção acompanha essa conta enquanto ela continuar nos resultados e retorna ao primeiro resultado caso ela saia da lista
 
 #### Scenario: Empty result with an imported label
 
 - **WHEN** a busca não encontra uma conta, inclusive após importar rótulos contendo marcação
-- **THEN** o app informa ausência de resultados, preserva as ações do rodapé e não interpreta rótulos como conteúdo executável
+- **THEN** o app informa ausência de resultados, mantém a busca editável e as ações do rodapé acessíveis, não copia com Return e não interpreta rótulos como conteúdo executável
 
 ### Requirement: Search availability for an empty vault
 
@@ -169,7 +184,7 @@ A busca MUST ficar desativada quando não há contas no cofre e voltar a ficar a
 
 ### Requirement: Native More accordion and fixed Settings footer
 
-Mais MUST expandir/recolher uma seção nativa no mesmo painel com Nova entrada, Escanear QR da tela, Importar, Exportar e Sair. MUST iniciar recolhido, indicar estado por chevron e expô-lo à acessibilidade. As ações MUST seguir ordem visual, alinhar a margem esquerda a Mais e ser alcançáveis por teclado só quando expandidas. Recolher com foco numa ação MUST retorná-lo a Mais. Expandir/recolher MUST NOT fechar o painel, apagar busca ou consumir HOTP.
+Mais MUST expandir/recolher uma seção nativa no mesmo painel com Nova entrada, Escanear QR da tela, Importar, Exportar e Sair. MUST iniciar e reabrir recolhido, indicar estado por chevron e expô-lo à acessibilidade. As ações MUST seguir ordem visual, alinhar a margem esquerda a Mais e ser alcançáveis por teclado só quando expandidas. Recolher com foco numa ação MUST retorná-lo a Mais. Expandir/recolher MUST NOT fechar o painel, apagar busca ou consumir HOTP.
 
 #### Scenario: Expand and choose an action
 
@@ -211,12 +226,13 @@ Bloquear MUST ter cadeado e texto “Bloquear”, nome acessível, ícone junto 
 
 ### Requirement: Short lived presentation and shared revocation
 
-Busca, rolagem, seleção, expansão de Mais e foco MUST permanecer só em memória por menos de 30 segundos oculto, na mesma sessão autorizada. Códigos MUST sair da apresentação ao ocultar e ser recalculados após revalidar a sessão na reabertura, sem consumir HOTP. Após 30 segundos oculto, bloqueio, expiração ou suspensão, a retomada MUST ser descartada. Ocultações repetidas MUST NOT renovar o prazo. Bloquear com painel aberto MUST retirar dados sem novo prompt.
+Busca, cursor e foco MUST ser mantidos só em memória por menos de 30 segundos oculto e na mesma sessão. Ao reabrir, a lista MUST voltar ao primeiro resultado. Ocultar MUST retirar códigos; reabrir MUST revalidar a sessão antes de recalculá-los, sem consumir HOTP. O prazo MUST NOT ser renovado por ocultação repetida. Bloqueio, expiração, suspensão ou 30 segundos oculto MUST descartar a retomada sem novo prompt.
 
 #### Scenario: Reopen before the deadline
 
 - **WHEN** o usuário reabre em menos de 30 segundos, com a mesma sessão ainda válida
-- **THEN** busca, posição, seleção, expansão de Mais e foco são retomados com códigos atuais autorizados
+- **THEN** a busca e o cursor são retomados com códigos atuais autorizados, e o primeiro resultado volta a ficar selecionado e visível
+- **AND** se uma linha tinha foco ao fechar, o foco volta à busca
 
 #### Scenario: Deadline or revocation
 

@@ -9,8 +9,8 @@ use objc2::{
 };
 use objc2_app_kit::*;
 use objc2_foundation::{
-    MainThreadMarker, NSDictionary, NSNumber, NSObjectProtocol, NSPoint, NSRange, NSRect,
-    NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    MainThreadMarker, NSDictionary, NSNotification, NSNumber, NSObjectProtocol, NSPoint, NSRange,
+    NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -55,10 +55,13 @@ pub enum Action {
     Menu(MenuAction),
 }
 type Callback = Rc<dyn Fn(Action)>;
+enum RowAction {
+    Copy(CopyKind),
+    GenerateHotp,
+}
 #[derive(Clone)]
 enum Focus {
-    Search(NSRange),
-    Row(String, u8),
+    Search,
     More,
     Lock,
     Settings,
@@ -125,6 +128,7 @@ struct Ivars {
     hidden_at: Cell<Option<Instant>>,
     epoch: RefCell<String>,
     focused: RefCell<Focus>,
+    search_selection: Cell<NSRange>,
     rendered_query: RefCell<String>,
 }
 define_class!(
@@ -158,29 +162,34 @@ define_class!(
     unsafe impl NSTextFieldDelegate for Controller {}
     unsafe impl NSSearchFieldDelegate for Controller {}
     unsafe impl NSControlTextEditingDelegate for Controller {
+        #[unsafe(method(controlTextDidChange:))]
+        fn search_edited(&self, _: &NSNotification) {
+            // The search field's action can arrive after the next key event.
+            self.refresh_search();
+        }
+        #[unsafe(method(control:textShouldEndEditing:))]
+        fn search_will_end_editing(&self, _: &NSControl, editor: &NSText) -> bool {
+            self.ivars().search_selection.set(editor.selectedRange());
+            true
+        }
         #[unsafe(method(control:textView:doCommandBySelector:))]
-        fn command(&self, _: &NSControl, _: &NSTextView, command: Sel) -> bool {
-            if command == sel!(cancelOperation:) { (self.ivars().callback)(Action::Dismiss); return true.into(); }
-            if command == sel!(moveDown:) || command == sel!(moveUp:) {
-                let length = self.ivars().controls.borrow().len();
-                if length > 0 {
-                    let current = self.ivars().selected.get();
-                    let index = if command == sel!(moveDown:) { current.map_or(0, |i| (i + 1).min(length - 1)) } else { current.unwrap_or(1).saturating_sub(1) };
-                    self.select(index);
-                }
+        fn command(&self, _: &NSControl, editor: &NSTextView, command: Sel) -> bool {
+            if NSTextInputClient::hasMarkedText(editor) {
+                return false.into();
+            }
+            if command == sel!(cancelOperation:) {
+                (self.ivars().callback)(Action::Dismiss);
                 return true.into();
             }
-            if command == sel!(insertNewline:) {
-                if let Some(index) = self.ivars().selected.get() { self.activate(index, false); }
+            if command == sel!(moveDown:) || command == sel!(moveUp:) {
+                self.move_selection(if command == sel!(moveDown:) { 1 } else { -1 });
                 return true.into();
+            }
+            if command == sel!(insertNewline:) || command == sel!(insertNewlineIgnoringFieldEditor:) {
+                return self.copy_from_search().into();
             }
             if command == sel!(insertTab:) {
-                if let Some(window) = self.ivars().search.get().unwrap().window() {
-                    let controls = self.ivars().controls.borrow();
-                    let next = self.ivars().selected.get().and_then(|index| controls.get(index)).and_then(|row| row.next.as_ref());
-                    if let Some(next) = next { window.makeFirstResponder(Some(next)); }
-                    else { window.makeFirstResponder(Some(&**self.ivars().more.get().unwrap())); }
-                }
+                self.tab_from_search();
                 return true.into();
             }
             false
@@ -189,15 +198,22 @@ define_class!(
     impl Controller {
         #[unsafe(method(searchChanged:))]
         fn search_changed(&self, _: &NSSearchField) {
-            // Ending field editing can repeat the action without changing text.
-            // That notification must not clear retained selection or renew idle time.
-            if self.ivars().search.get().unwrap().stringValue().to_string() == *self.ivars().rendered_query.borrow() { return; }
-            (self.ivars().callback)(Action::Interact); self.ivars().selected.set(None); self.render(true);
+            self.refresh_search();
         }
         #[unsafe(method(copyRow:))]
-        fn copy_row(&self, sender: &NSButton) { self.button_action(sender, false); }
+        fn copy_row(&self, sender: &NSButton) {
+            let modifiers = NSApplication::sharedApplication(self.mtm())
+                .currentEvent()
+                .map_or(NSEventModifierFlags::empty(), |event| event.modifierFlags());
+            let kind = if modifiers.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Shift) {
+                CopyKind::Next
+            } else {
+                CopyKind::Current
+            };
+            self.button_action(sender, RowAction::Copy(kind));
+        }
         #[unsafe(method(nextRow:))]
-        fn next_row(&self, sender: &NSButton) { self.button_action(sender, true); }
+        fn next_row(&self, sender: &NSButton) { self.button_action(sender, RowAction::GenerateHotp); }
         #[unsafe(method(menuAction:))]
         fn menu_action(&self, sender: &NSButton) {
             let action = match sender.tag() { 1 => MenuAction::Lock, 2 => MenuAction::NewAccount, 3 => MenuAction::Scan, 4 => MenuAction::Import, 5 => MenuAction::Export, 6 => MenuAction::Settings, 7 => MenuAction::Quit, _ => return };
@@ -264,7 +280,8 @@ impl Controller {
             selected: Cell::new(None),
             hidden_at: Cell::new(None),
             epoch: RefCell::new(String::new()),
-            focused: RefCell::new(Focus::Search(NSRange::new(0, 0))),
+            focused: RefCell::new(Focus::Search),
+            search_selection: Cell::new(NSRange::new(0, 0)),
             rendered_query: RefCell::new(String::new()),
         });
         // SAFETY: Standard Cocoa initializers; delegate targets outlive views.
@@ -536,105 +553,170 @@ impl Controller {
             previous.setNextKeyView(Some(settings));
         }
     }
-    fn button_action(&self, sender: &NSButton, next: bool) {
+    fn tab_from_search(&self) {
+        let search = self.ivars().search.get().unwrap();
+        let Some(window) = search.window() else {
+            return;
+        };
+        let generate = self
+            .ivars()
+            .selected
+            .get()
+            .and_then(|index| self.ivars().controls.borrow()[index].next.clone());
+        if let Some(generate) = generate {
+            window.makeFirstResponder(Some(&generate));
+            if window
+                .firstResponder()
+                .is_some_and(|responder| responder.isEqual(Some(&generate)))
+            {
+                return;
+            }
+        }
+        window.makeFirstResponder(Some(&**self.ivars().more.get().unwrap()));
+    }
+    fn tab_from_generate(&self, window: &NSWindow, backwards: bool) -> bool {
+        let on_generate = window.firstResponder().is_some_and(|responder| {
+            self.ivars()
+                .controls
+                .borrow()
+                .iter()
+                .filter_map(|row| row.next.as_ref())
+                .any(|generate| responder.isEqual(Some(generate)))
+        });
+        if !on_generate {
+            return false;
+        }
+        let next: &NSView = if backwards {
+            self.ivars().search.get().unwrap()
+        } else {
+            self.ivars().more.get().unwrap()
+        };
+        window.makeFirstResponder(Some(next));
+        true
+    }
+    fn button_action(&self, sender: &NSButton, action: RowAction) {
         let Some(id) = sender.identifier().map(|id| id.to_string()) else {
             return;
         };
-        if let Some(index) = self
+        let index = self
             .ivars()
             .controls
             .borrow()
             .iter()
-            .position(|row| row.id == id)
-        {
-            self.select(index);
+            .position(|row| row.id == id);
+        if let Some(index) = index {
+            self.activate(index, action);
         }
-        (self.ivars().callback)(Action::Interact);
-        let modifiers = NSApplication::sharedApplication(self.mtm())
-            .currentEvent()
-            .map_or(NSEventModifierFlags::empty(), |event| event.modifierFlags());
-        let kind = self
-            .ivars()
-            .rows
-            .borrow()
-            .iter()
-            .find(|row| row.account.id == id)
-            .map_or(CopyKind::Current, |row| {
-                if row.account.kind == OtpKind::Totp
-                    && modifiers
-                        .intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Shift)
-                {
-                    CopyKind::Next
-                } else {
-                    CopyKind::Current
-                }
-            });
-        (self.ivars().callback)(if next {
-            Action::Next(id)
-        } else {
-            Action::Copy(id, kind)
-        });
     }
-    fn activate(&self, index: usize, next: bool) {
-        let id = self
+    fn refresh_search(&self) {
+        // Repeated notifications on the same query must not reset the selection.
+        let search = self.ivars().search.get().unwrap();
+        if search.stringValue().to_string() != *self.ivars().rendered_query.borrow() {
+            (self.ivars().callback)(Action::Interact);
+            self.render(false);
+        }
+    }
+    fn copy_from_search(&self) -> bool {
+        let Some(event) = NSApplication::sharedApplication(self.mtm())
+            .currentEvent()
+            .filter(|event| event.r#type() == NSEventType::KeyDown)
+        else {
+            return false;
+        };
+        let modifiers = event.modifierFlags();
+        if modifiers.intersects(
+            NSEventModifierFlags::Command
+                | NSEventModifierFlags::Control
+                | NSEventModifierFlags::Option,
+        ) {
+            return false;
+        }
+        let kind = if modifiers.contains(NSEventModifierFlags::Shift) {
+            CopyKind::Next
+        } else {
+            CopyKind::Current
+        };
+        if !event.isARepeat()
+            && let Some(index) = self.ivars().selected.get()
+        {
+            self.activate(index, RowAction::Copy(kind));
+        }
+        true
+    }
+    fn activate(&self, index: usize, action: RowAction) {
+        let action = self
             .ivars()
             .controls
             .borrow()
             .get(index)
-            .map(|row| row.id.clone());
-        if let Some(id) = id {
+            .map(|row| match action {
+                RowAction::Copy(kind) => {
+                    // The next button is exclusive to HOTP; modifiers never advance it.
+                    let kind = if row.next.is_some() {
+                        CopyKind::Current
+                    } else {
+                        kind
+                    };
+                    Action::Copy(row.id.clone(), kind)
+                }
+                RowAction::GenerateHotp => Action::Next(row.id.clone()),
+            });
+        if let Some(action) = action {
             self.select(index);
             (self.ivars().callback)(Action::Interact);
-            (self.ivars().callback)(if next {
-                Action::Next(id)
-            } else {
-                Action::Copy(id, CopyKind::Current)
-            });
+            (self.ivars().callback)(action);
+        }
+    }
+    fn move_selection(&self, direction: isize) {
+        let Some(current) = self.ivars().selected.get() else {
+            return;
+        };
+        let count = self.ivars().controls.borrow().len();
+        let index = current.saturating_add_signed(direction).min(count - 1);
+        self.select(index);
+        if index != current {
+            (self.ivars().callback)(Action::Interact);
+            self.announce_selection();
         }
     }
     fn select(&self, index: usize) {
-        self.ivars().selected.set(Some(index));
-        for (i, row) in self.ivars().controls.borrow().iter().enumerate() {
-            row.background.set_selected(i == index);
+        if self.ivars().selected.replace(Some(index)) != Some(index) {
+            for (i, row) in self.ivars().controls.borrow().iter().enumerate() {
+                row.background.set_selected(i == index);
+            }
         }
-        self.ivars()
-            .document
-            .get()
-            .unwrap()
-            .scrollRectToVisible(rect(
-                0.,
-                index as f64 * layout::ROW_HEIGHT,
-                350.,
-                layout::ROW_HEIGHT,
-            ));
+        self.scroll_to_row(index);
+    }
+    fn scroll_to_row(&self, index: usize) {
+        let scroll = self.ivars().scroll.get().unwrap();
+        let clip = scroll.contentView();
+        let viewport = clip.bounds();
+        let row_top = index as f64 * layout::ROW_HEIGHT;
+        let min_offset = (row_top + layout::ROW_HEIGHT - viewport.size.height).min(row_top);
+        let offset = viewport.origin.y.clamp(min_offset, row_top);
+        if offset != viewport.origin.y {
+            // Move immediately so repeated arrows cannot leave the highlight offscreen.
+            clip.scrollToPoint(NSPoint::new(viewport.origin.x, offset));
+            scroll.reflectScrolledClipView(&clip);
+        }
     }
     fn save_focus(&self) {
         let search = self.ivars().search.get().unwrap();
         if let Some(editor) = search.currentEditor() {
-            *self.ivars().focused.borrow_mut() = Focus::Search(editor.selectedRange());
+            self.ivars().search_selection.set(editor.selectedRange());
+            *self.ivars().focused.borrow_mut() = Focus::Search;
             return;
         }
         if let Some(responder) = search.window().and_then(|window| window.firstResponder()) {
-            for row in self.ivars().controls.borrow().iter() {
-                let part = if responder.isEqual(Some(&row.name)) {
-                    Some(0)
-                } else if responder.isEqual(Some(&row.code)) {
-                    Some(1)
-                } else if row
-                    .next
-                    .as_ref()
-                    .is_some_and(|next| responder.isEqual(Some(next)))
-                {
-                    Some(2)
-                } else {
-                    None
-                };
-                if let Some(part) = part {
-                    *self.ivars().focused.borrow_mut() = Focus::Row(row.id.clone(), part);
-                    return;
-                }
-            }
-            if responder.isEqual(Some(self.ivars().more.get().unwrap())) {
+            if self.ivars().controls.borrow().iter().any(|row| {
+                [&row.name, &row.code]
+                    .into_iter()
+                    .chain(row.next.as_ref())
+                    .any(|button| responder.isEqual(Some(button)))
+            }) {
+                // Reopening starts at the first result, so do not refocus an old row.
+                *self.ivars().focused.borrow_mut() = Focus::Search;
+            } else if responder.isEqual(Some(self.ivars().more.get().unwrap())) {
                 *self.ivars().focused.borrow_mut() = Focus::More;
             } else if responder.isEqual(Some(self.ivars().lock.get().unwrap())) {
                 *self.ivars().focused.borrow_mut() = Focus::Lock;
@@ -655,7 +737,7 @@ impl Controller {
     fn restore_focus(&self, window: &NSWindow) {
         let search = self.ivars().search.get().unwrap();
         match self.ivars().focused.borrow().clone() {
-            Focus::Search(range) => {
+            Focus::Search => {
                 if !search.isEnabled() {
                     window.makeFirstResponder(Some(&**self.ivars().more.get().unwrap()));
                 } else {
@@ -664,6 +746,7 @@ impl Controller {
                 if search.isEnabled()
                     && let Some(editor) = search.currentEditor()
                 {
+                    let range = self.ivars().search_selection.get();
                     let length = search.stringValue().length();
                     let location = range.location.min(length);
                     editor.setSelectedRange(NSRange::new(
@@ -690,21 +773,6 @@ impl Controller {
                     .iter()
                     .find(|action| action.tag() == tag && self.ivars().expanded.get());
                 window.makeFirstResponder(Some(action.unwrap_or(self.ivars().more.get().unwrap())));
-            }
-            Focus::Row(id, part) => {
-                let rows = self.ivars().controls.borrow();
-                if let Some(row) = rows.iter().find(|row| row.id == id) {
-                    let button = match part {
-                        1 => &row.code,
-                        2 => row.next.as_ref().unwrap_or(&row.name),
-                        _ => &row.name,
-                    };
-                    window.makeFirstResponder(Some(button));
-                } else if search.isEnabled() {
-                    window.makeFirstResponder(Some(search));
-                } else {
-                    window.makeFirstResponder(Some(&**self.ivars().more.get().unwrap()));
-                }
             }
         }
     }
@@ -746,18 +814,22 @@ impl Controller {
         self.ivars().hidden_at.set(None);
         self.ivars().epoch.borrow_mut().clear();
         self.ivars().expanded.set(false);
-        *self.ivars().focused.borrow_mut() = Focus::Search(NSRange::new(0, 0));
+        *self.ivars().focused.borrow_mut() = Focus::Search;
         self.render(true);
+        self.ivars().search_selection.set(NSRange::new(0, 0));
         self.ivars()
             .document
             .get()
             .unwrap()
             .scrollPoint(NSPoint::new(0., 0.));
     }
-    fn render(&self, force: bool) {
-        *self.ivars().rendered_query.borrow_mut() =
-            self.ivars().search.get().unwrap().stringValue().to_string();
-        let query = fold(&self.ivars().search.get().unwrap().stringValue());
+    fn render(&self, reset_selection: bool) {
+        let search = self.ivars().search.get().unwrap();
+        let text = search.stringValue();
+        let query_text = text.to_string();
+        let query_changed = *self.ivars().rendered_query.borrow() != query_text;
+        *self.ivars().rendered_query.borrow_mut() = query_text;
+        let query = fold(&text);
         let rows = self.ivars().rows.borrow();
         let filtered: Vec<_> = rows
             .iter()
@@ -769,11 +841,7 @@ impl Controller {
                 .contains(&query)
             })
             .collect();
-        self.ivars()
-            .search
-            .get()
-            .unwrap()
-            .setEnabled(!rows.is_empty());
+        search.setEnabled(!rows.is_empty());
         let notice = {
             let mut notice = self.ivars().notice.borrow_mut();
             if notice
@@ -799,16 +867,27 @@ impl Controller {
             .get()
             .unwrap()
             .setHidden(message.is_empty());
-        let same = !force
-            && self
-                .ivars()
-                .controls
-                .borrow()
+        let controls = self.ivars().controls.borrow();
+        let same = controls
+            .iter()
+            .map(|row| (&row.id, row.next.is_some()))
+            .eq(filtered
                 .iter()
-                .map(|row| (&row.id, row.next.is_some()))
-                .eq(filtered
-                    .iter()
-                    .map(|row| (&row.account.id, row.account.kind == OtpKind::Hotp)));
+                .map(|row| (&row.account.id, row.account.kind == OtpKind::Hotp)));
+        let previous = self.ivars().selected.get();
+        let previous_row = previous.and_then(|index| controls.get(index));
+        // Track the same account across live updates even if its position changes.
+        let retained = if reset_selection || query_changed {
+            None
+        } else {
+            previous_row
+                .and_then(|control| filtered.iter().position(|row| row.account.id == control.id))
+        };
+        let selected = retained.or_else(|| filtered.first().map(|_| 0));
+        let selected_account_changed =
+            previous_row.map(|row| &row.id) != selected.map(|index| &filtered[index].account.id);
+        self.ivars().selected.set(selected);
+        drop(controls);
         let mtm = self.mtm();
         if !same {
             self.ivars().controls.borrow_mut().clear();
@@ -832,7 +911,6 @@ impl Controller {
                         layout::ROW_HEIGHT,
                     ),
                 );
-                background.set_selected(self.ivars().selected.get() == Some(index));
                 let name = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &string(&row_title(row)),
@@ -921,7 +999,15 @@ impl Controller {
         let max_scroll = (document.frame().size.height - clip.bounds().size.height).max(0.);
         let offset = clip.bounds().origin;
         document.scrollPoint(NSPoint::new(offset.x, offset.y.clamp(0., max_scroll)));
-        for (control, row) in self.ivars().controls.borrow().iter().zip(filtered.iter()) {
+        for (index, (control, row)) in self
+            .ivars()
+            .controls
+            .borrow()
+            .iter()
+            .zip(filtered.iter())
+            .enumerate()
+        {
+            control.background.set_selected(selected == Some(index));
             control.name.setTitle(&string(&row_title(row)));
             control.name.setAccessibilityLabel(Some(&string(&format!(
                 "Copiar código de {} {}",
@@ -963,6 +1049,42 @@ impl Controller {
             .get()
             .unwrap()
             .setStringValue(&string(&message));
+        if let Some(index) = selected
+            && (retained.is_none() || selected != previous)
+        {
+            self.scroll_to_row(index);
+        }
+        if !reset_selection && selected_account_changed {
+            self.announce_selection();
+        }
+    }
+    fn announce_selection(&self) {
+        let search = self.ivars().search.get().unwrap();
+        if search.currentEditor().is_some()
+            && let Some(index) = self.ivars().selected.get()
+        {
+            let label =
+                NSAccessibility::accessibilityLabel(&*self.ivars().controls.borrow()[index].name);
+            if let Some(label) = label {
+                self.announce(&label.to_string());
+            }
+        }
+    }
+    fn announce(&self, text: &str) {
+        let announcement = string(text);
+        let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::Medium.0);
+        // SAFETY: A main-thread view and Apple's documented key/value types.
+        unsafe {
+            let info = NSDictionary::from_slices(
+                &[NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey],
+                &[&*announcement as &objc2::runtime::AnyObject, &*priority],
+            );
+            NSAccessibilityPostNotificationWithUserInfo(
+                &self.view(),
+                NSAccessibilityAnnouncementRequestedNotification,
+                Some(&info),
+            );
+        }
     }
 }
 struct Panel {
@@ -1005,9 +1127,10 @@ pub fn show(anchor: &NSStatusBarButton, rows: Vec<Row>, epoch: &str) {
             *ivars.epoch.borrow_mut() = epoch.into();
             ivars.hidden_at.set(None);
             *ivars.rows.borrow_mut() = rows;
-            panel.controller.render(false);
+            panel.controller.render(true);
             if panel.surface.show_below() {
                 panel.controller.restore_focus(&panel.surface);
+                panel.controller.announce_selection();
             }
         }
     });
@@ -1078,24 +1201,11 @@ pub fn copied(id: &str, kind: CopyKind) {
     controller.render(false);
 
     // A nonvisual announcement keeps confirmation available to VoiceOver.
-    let announcement = string(if kind == CopyKind::Next {
+    controller.announce(if kind == CopyKind::Next {
         "Próximo código copiado"
     } else {
         "Código copiado"
     });
-    let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::Medium.0);
-    // SAFETY: A main-thread view and Apple's documented key/value types.
-    unsafe {
-        let info = NSDictionary::from_slices(
-            &[NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey],
-            &[&*announcement as &objc2::runtime::AnyObject, &*priority],
-        );
-        NSAccessibilityPostNotificationWithUserInfo(
-            &controller.view(),
-            NSAccessibilityAnnouncementRequestedNotification,
-            Some(&info),
-        );
-    }
     let weak = Weak::from_retained(&controller);
     let block = RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
         if let Some(controller) = weak.load() {

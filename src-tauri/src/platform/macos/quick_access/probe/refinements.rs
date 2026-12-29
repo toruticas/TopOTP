@@ -9,7 +9,7 @@ struct Context {
     anchor: Retained<NSStatusBarButton>,
     rows: Vec<Row>,
     report: Rc<RefCell<serde_json::Value>>,
-    copies: Rc<RefCell<Vec<CopyKind>>>,
+    copies: Rc<RefCell<Vec<(String, CopyKind)>>>,
     output: PathBuf,
 }
 impl Context {
@@ -32,7 +32,7 @@ pub(super) fn run(
     anchor: Retained<NSStatusBarButton>,
     rows: Vec<Row>,
     report: Rc<RefCell<serde_json::Value>>,
-    copies: Rc<RefCell<Vec<CopyKind>>>,
+    copies: Rc<RefCell<Vec<(String, CopyKind)>>>,
     output: PathBuf,
 ) {
     let context = Rc::new(Context {
@@ -176,7 +176,7 @@ fn click_case(context: Rc<Context>, index: usize) {
     later(0.12, move || {
         context.check(
             check,
-            *context.copies.borrow() == vec![expected]
+            *context.copies.borrow() == vec![(context.rows[0].account.id.clone(), expected)]
                 && colored(&context.controller, 0, expected)
                 && context.controller.ivars().message.get().unwrap().isHidden(),
         );
@@ -252,7 +252,187 @@ fn animate(context: Rc<Context>) {
                         && reopened.surface.frame().size.height == 480.,
                 );
                 capture(&reopened.controller, "native-probe-glass-reopened.png");
-                reopened.finish();
+                keyboard(reopened.clone());
+            });
+        });
+    });
+}
+
+fn highlighted(controller: &Controller, index: usize) -> bool {
+    controller.ivars().selected.get() == Some(index)
+        && controller
+            .ivars()
+            .controls
+            .borrow()
+            .iter()
+            .enumerate()
+            .all(|(i, row)| row.background.selected() == (i == index))
+}
+
+fn post_key(context: &Context, character: char, key_code: u16, flags: NSEventModifierFlags) {
+    let text = string(&character.to_string());
+    let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        NSEventType::KeyDown, NSPoint::new(0., 0.), flags, 0., context.surface.windowNumber(),
+        None, &text, &text, false, key_code,
+    ).unwrap();
+    // Let AppKit fetch the event so currentEvent includes its real modifiers.
+    NSApplication::sharedApplication(context.controller.mtm()).postEvent_atStart(&event, false);
+}
+
+fn keyboard(context: Rc<Context>) {
+    hide();
+    show(&context.anchor, context.rows.clone(), "keyboard-cases");
+    context.copies.borrow_mut().clear();
+    context.check(
+        "openingHighlightsFirstResult",
+        highlighted(&context.controller, 0),
+    );
+    let plain = NSEventModifierFlags::empty();
+    post_key(&context, 'o', 31, plain);
+    for _ in 0..context.rows.len() {
+        post_key(&context, '\u{f701}', 125, NSEventModifierFlags::Function);
+    }
+    post_key(&context, '\u{f700}', 126, NSEventModifierFlags::Function);
+    later(0.1, move || {
+        let ivars = context.controller.ivars();
+        let index = context.rows.len() - 2;
+        let row_frame = ivars.controls.borrow()[index].background.frame();
+        let viewport = ivars.scroll.get().unwrap().documentVisibleRect();
+        context.check(
+            "arrowsOnlySelectAndScrollToVisibleRow",
+            highlighted(&context.controller, index)
+                && row_frame.origin.y >= viewport.origin.y
+                && row_frame.origin.y + row_frame.size.height
+                    <= viewport.origin.y + viewport.size.height
+                && ivars.search.get().unwrap().currentEditor().is_some()
+                && context.copies.borrow().is_empty(),
+        );
+        let id = context.rows[index].account.id.clone();
+        let mut reordered = context.rows.clone();
+        reordered.swap(index, index - 1);
+        update(reordered, "keyboard-cases");
+        context.check(
+            "liveReorderKeepsSelectedAccount",
+            highlighted(&context.controller, index - 1),
+        );
+        post_key(&context, '\r', 36, plain);
+        post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
+        let context = context.clone();
+        later(0.1, move || {
+            context.check(
+                "returnShortcutsCopyTheHighlightedAccount",
+                *context.copies.borrow()
+                    == vec![
+                        (id.clone(), CopyKind::Current),
+                        (id.clone(), CopyKind::Next),
+                    ]
+                    && colored(&context.controller, index - 1, CopyKind::Next),
+            );
+            post_key(&context, '\u{7f}', 51, plain);
+            let context = context.clone();
+            later(0.1, move || single_match(context.clone()));
+        });
+    });
+}
+
+fn single_match(context: Rc<Context>) {
+    let ivars = context.controller.ivars();
+    context.check(
+        "filterEditResetsHighlightEvenWithSameResults",
+        highlighted(&context.controller, 0)
+            && ivars.controls.borrow().len() == context.rows.len()
+            && ivars.search.get().unwrap().stringValue().is_empty()
+            && ivars.scroll.get().unwrap().contentView().bounds().origin.y == 0.,
+    );
+    context.copies.borrow_mut().clear();
+    let plain = NSEventModifierFlags::empty();
+    post_key(&context, '5', 23, plain);
+    post_key(&context, '\r', 36, plain);
+    post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
+    post_key(&context, '\u{3}', 76, NSEventModifierFlags::NumericPad);
+    later(0.1, move || {
+        let id = &context.rows[4].account.id;
+        context.check(
+            "typingThenReturnCopiesSingleMatchWithoutArrow",
+            highlighted(&context.controller, 0)
+                && context.controller.ivars().controls.borrow().len() == 1
+                && *context.copies.borrow()
+                    == vec![
+                        (id.clone(), CopyKind::Current),
+                        (id.clone(), CopyKind::Next),
+                        (id.clone(), CopyKind::Current),
+                    ],
+        );
+        context.copies.borrow_mut().clear();
+        post_key(&context, 'z', 6, plain);
+        post_key(&context, '\r', 36, plain);
+        post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
+        let context = context.clone();
+        later(0.1, move || {
+            let ivars = context.controller.ivars();
+            context.check(
+                "noMatchLeavesSearchEditableAndDoesNotCopy",
+                ivars.selected.get().is_none()
+                    && ivars.controls.borrow().is_empty()
+                    && ivars.search.get().unwrap().currentEditor().is_some()
+                    && context.copies.borrow().is_empty(),
+            );
+            hotp_keyboard(context.clone());
+        });
+    });
+}
+
+fn hotp_keyboard(context: Rc<Context>) {
+    context.copies.borrow_mut().clear();
+    let mut hotp = context.rows[0].clone();
+    hotp.account.kind = OtpKind::Hotp;
+    hotp.account.next_counter = Some("1".into());
+    hotp.remaining = None;
+    hotp.next_code = None;
+    show(&context.anchor, vec![hotp.clone()], "hotp-keyboard");
+    let plain = NSEventModifierFlags::empty();
+    post_key(&context, 's', 1, plain);
+    post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
+    later(0.1, move || {
+        context.check(
+            "shiftReturnOnHotpCopiesLastCode",
+            *context.copies.borrow() == vec![(hotp.account.id.clone(), CopyKind::Current)],
+        );
+        let ivars = context.controller.ivars();
+        let search = ivars.search.get().unwrap();
+        let range = NSRange::new(0, 1);
+        search.currentEditor().unwrap().setSelectedRange(range);
+        post_key(&context, '\t', 48, plain);
+        let (context, hotp) = (context.clone(), hotp.clone());
+        later(0.1, move || {
+            let ivars = context.controller.ivars();
+            let generate = ivars.controls.borrow()[0].next.clone().unwrap();
+            context.check(
+                "tabReachesGenerateHotp",
+                is_focused(&context.surface, &generate),
+            );
+            hide();
+            show(&context.anchor, vec![hotp.clone()], "hotp-keyboard");
+            let search = ivars.search.get().unwrap();
+            context.check(
+                "reopenFromRowRestoresSearchFocusAndCaret",
+                highlighted(&context.controller, 0)
+                    && search
+                        .currentEditor()
+                        .is_some_and(|editor| editor.selectedRange() == range),
+            );
+            post_key(&context, '\t', 48, plain);
+            post_key(&context, '\t', 48, plain);
+            let context = context.clone();
+            later(0.1, move || {
+                context.check(
+                    "secondTabReachesMoreFromHotp",
+                    is_focused(
+                        &context.surface,
+                        context.controller.ivars().more.get().unwrap(),
+                    ),
+                );
+                context.finish();
             });
         });
     });

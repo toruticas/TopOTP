@@ -4,7 +4,7 @@
 
 TopOTP é um autenticador TOTP e HOTP que funciona offline na barra de menus do macOS. Desbloqueie com o Touch ID ou a senha do Mac, busque uma conta e pressione Return para copiar o código. Você não precisa de uma conta Apple.
 
-[Baixar a v0.0.2 para Apple Silicon](https://github.com/toruticas/TopOTP/releases/tag/v0.0.2) · [Notas da versão e hash do pacote](docs/releases/v0.0.2.md) · [Uso e recuperação](docs/usage.md)
+[Baixar a v0.0.3 para Apple Silicon](https://github.com/toruticas/TopOTP/releases/tag/v0.0.3) · [Notas da versão e hash do pacote](docs/releases/v0.0.3.md) · [Uso e recuperação](docs/usage.md)
 
 <img src="docs/recovery/native-probe-one-expanded.png" width="380" alt="Painel do TopOTP com uma conta fictícia, o código atual, a prévia do próximo código e o menu Mais expandido">
 
@@ -38,7 +38,7 @@ npm run tauri:dev
 
 Execute `npm run tauri:build` para gerar os pacotes `.app` e `.dmg` com assinatura local, sem notarização. Para manter o acesso ao cofre nas atualizações, preserve o certificado, o identificador do aplicativo e o componente assinado que acessa o Keychain. Builds ad hoc de CI não têm acesso ao cofre.
 
-A versão nativa v0.0.2 substitui um pacote anterior com o mesmo número. Se você baixou a versão anterior, consulte o [registro da substituição](docs/recovery/2026-12-08-native-baseline.md) e confira o hash atual. O pacote requer Apple Silicon e macOS 13 ou posterior. A validação no macOS 13 ainda está pendente. Não há pacote Intel para esta versão.
+O pacote requer Apple Silicon e macOS 13 ou posterior. A validação no macOS 13 ainda está pendente. Se estiver atualizando a partir da v0.0.2, consulte as [notas da versão nativa](docs/releases/v0.0.2.md) para identificar o pacote anterior.
 
 Consulte o [guia de desenvolvimento](docs/development.md) e as listas de verificação do [painel nativo e leitor de QR](openspec/changes/native-macos-quick-access/tasks.md) e do [autenticador](openspec/changes/create-macos-menu-bar-authenticator/tasks.md).
 

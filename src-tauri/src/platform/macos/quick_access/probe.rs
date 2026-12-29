@@ -99,8 +99,8 @@ pub fn run() {
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     let copies = Rc::new(Cell::new(0));
     let received = copies.clone();
-    let copy_kinds = Rc::new(RefCell::new(Vec::new()));
-    let received_copy_kinds = copy_kinds.clone();
+    let copy_actions = Rc::new(RefCell::new(Vec::new()));
+    let received_copy_actions = copy_actions.clone();
     let next_codes = Rc::new(Cell::new(0));
     let received_next = next_codes.clone();
     let menu_actions = Rc::new(RefCell::new(Vec::new()));
@@ -113,7 +113,7 @@ pub fn run() {
         }
         Action::Next(_) => received_next.set(received_next.get() + 1),
         Action::Copy(id, kind) => {
-            received_copy_kinds.borrow_mut().push(kind);
+            received_copy_actions.borrow_mut().push((id.clone(), kind));
             received.set(received.get() + 1);
             copied(&id, kind);
         }
@@ -203,7 +203,7 @@ pub fn run() {
         let typed = search.stringValue().to_string() == "servico";
         controller.render(true);
         controller.select(0);
-        controller.activate(0, false);
+        controller.activate(0, RowAction::Copy(CopyKind::Current));
         let copy_feedback = green(&controller, 0)
             && ivars.message.get().unwrap().isHidden()
             && surface.frame().size.height == 192.;
@@ -332,7 +332,7 @@ pub fn run() {
             && scroll_view.contentView().bounds().size.height == 332.
             && scroll_view.hasVerticalScroller()
             && settings.frame() == settings_frame;
-        let scroll = scroll_view.contentView().bounds().origin;
+        let scrolled_before_hide = scroll_view.contentView().bounds().origin.y > 0.;
         hide();
         let masked = ivars
             .rows
@@ -349,8 +349,9 @@ pub fn run() {
             .set(Some(Instant::now() - Duration::from_secs(29)));
         show(&button, synthetic_rows.clone(), "synthetic");
         let resumed = search.stringValue().to_string() == "outro"
-            && ivars.selected.get() == Some(9)
-            && scroll_view.contentView().bounds().origin == scroll
+            && scrolled_before_hide
+            && ivars.selected.get() == Some(0)
+            && scroll_view.contentView().bounds().origin.y == 0.
             && search
                 .currentEditor()
                 .is_some_and(|editor| editor.selectedRange() == NSRange::new(1, 2))
@@ -560,7 +561,7 @@ pub fn run() {
         });
         let synthetic_rows = synthetic_rows.clone();
         let button = button.clone();
-        let copy_kinds = copy_kinds.clone();
+        let copy_actions = copy_actions.clone();
         later(2.9, move || {
             let normal = controller.ivars().controls.borrow().iter().all(|row| {
                 row.name.contentTintColor().is_none()
@@ -663,12 +664,13 @@ pub fn run() {
                 && other.isVisible()
                 && surface.monitor_count() == 2)
                 .into();
-            report.borrow_mut()["keyLossPreservesSearchCaretAndScroll"] =
+            report.borrow_mut()["reopenPreservesSearchCaretAndResetsList"] =
                 (search.stringValue().to_string() == "outro"
                     && search
                         .currentEditor()
                         .is_some_and(|editor| editor.selectedRange() == NSRange::new(1, 2))
-                    && controller.ivars().selected.get() == Some(9)
+                    && controller.ivars().selected.get() == Some(0)
+                    && saved_scroll.y > 0.
                     && controller
                         .ivars()
                         .scroll
@@ -677,7 +679,8 @@ pub fn run() {
                         .contentView()
                         .bounds()
                         .origin
-                        == saved_scroll)
+                        .y
+                        == 0.)
                     .into();
             // Deliver Escape through AppKit's actual responder chain.
             let escape = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
@@ -712,14 +715,14 @@ pub fn run() {
                 0., outside.windowNumber(), None, 0, 1, 1.,
             ).unwrap();
             NSApplication::sharedApplication(mtm).postEvent_atStart(&mouse, false);
-            let (controller, surface, report, button, synthetic_rows, output, copy_kinds) = (
+            let (controller, surface, report, button, synthetic_rows, output, copy_actions) = (
                 controller.clone(),
                 surface.clone(),
                 report.clone(),
                 button.clone(),
                 synthetic_rows.clone(),
                 output.clone(),
-                copy_kinds.clone(),
+                copy_actions.clone(),
             );
             later(0.1, move || {
                 report.borrow_mut()["outsideClickDismissesAndRemovesMonitors"] = (!surface
@@ -741,7 +744,7 @@ pub fn run() {
                     button.clone(),
                     synthetic_rows.clone(),
                     report.clone(),
-                    copy_kinds.clone(),
+                    copy_actions.clone(),
                     output.clone(),
                 );
             });
