@@ -112,10 +112,28 @@ pub fn run() {
             notice("Ação nativa recebida");
         }
         Action::Next(_) => received_next.set(received_next.get() + 1),
-        Action::Copy(id, kind) => {
+        Action::Copy(id, kind, after_copy) => {
             received_copy_actions.borrow_mut().push((id.clone(), kind));
             received.set(received.get() + 1);
-            copied(&id, kind);
+            if after_copy == AfterCopy::Dismiss {
+                // Keyboard copies finish after AppKit handles the key event.
+                later(0.01, move || {
+                    let (controller, _) = panel();
+                    if controller
+                        .ivars()
+                        .rows
+                        .borrow()
+                        .iter()
+                        .any(|row| row.account.id == id && row.code.is_some())
+                    {
+                        copied(&id, kind, after_copy);
+                    } else {
+                        notice("Falha sintética de cópia.");
+                    }
+                });
+            } else {
+                copied(&id, kind, after_copy);
+            }
         }
         _ => {}
     }));
@@ -203,7 +221,7 @@ pub fn run() {
         let typed = search.stringValue().to_string() == "servico";
         controller.render(true);
         controller.select(0);
-        controller.activate(0, RowAction::Copy(CopyKind::Current));
+        controller.activate(0, RowAction::Copy(CopyKind::Current, AfterCopy::KeepOpen));
         let copy_feedback = green(&controller, 0)
             && ivars.message.get().unwrap().isHidden()
             && surface.frame().size.height == 192.;
@@ -460,7 +478,11 @@ pub fn run() {
         let hotp_no_automatic_generation = next_codes.get() == 0 && hotp_background.hovered();
         click(&next);
         let hotp_explicit_generation = next_codes.get() == 1;
-        copied(&synthetic_rows[0].account.id, CopyKind::Current);
+        copied(
+            &synthetic_rows[0].account.id,
+            CopyKind::Current,
+            AfterCopy::KeepOpen,
+        );
         let hotp_all_text_green = green(&controller, 0);
         hide();
         let hide_clears_hover = !hotp_background.hovered();
@@ -536,12 +558,12 @@ pub fn run() {
         }
         let report = Rc::new(RefCell::new(report));
         let first = synthetic_rows[0].account.id.clone();
-        copied(&first, CopyKind::Current);
+        copied(&first, CopyKind::Current, AfterCopy::KeepOpen);
         capture(&controller, "native-probe-copied.png");
         let renewed_controller = controller.clone();
         let renewed_report = report.clone();
         later(0.2, move || {
-            copied(&first, CopyKind::Current);
+            copied(&first, CopyKind::Current, AfterCopy::KeepOpen);
             renewed_report.borrow_mut()["copyFeedbackRenews"] =
                 green(&renewed_controller, 0).into();
         });
@@ -549,7 +571,7 @@ pub fn run() {
         let moved_controller = controller.clone();
         let moved_report = report.clone();
         later(0.6, move || {
-            copied(&second, CopyKind::Current);
+            copied(&second, CopyKind::Current, AfterCopy::KeepOpen);
             moved_report.borrow_mut()["copyFeedbackMovesToCopiedAccount"] =
                 (!green(&moved_controller, 0) && green(&moved_controller, 1)).into();
         });
@@ -578,7 +600,11 @@ pub fn run() {
                     && row.code.toolTip().is_none()
             });
             report.borrow_mut()["copyFeedbackExpiresAfterTwoSeconds"] = normal.into();
-            copied(&synthetic_rows[0].account.id, CopyKind::Current);
+            copied(
+                &synthetic_rows[0].account.id,
+                CopyKind::Current,
+                AfterCopy::KeepOpen,
+            );
             hide();
             let cleared = controller.ivars().copied.borrow().is_none()
                 && controller.ivars().controls.borrow().iter().all(|row| {

@@ -46,17 +46,22 @@ pub enum CopyKind {
     Current,
     Next,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AfterCopy {
+    KeepOpen,
+    Dismiss,
+}
 pub enum Action {
     Hidden,
     Dismiss,
     Interact,
-    Copy(String, CopyKind),
+    Copy(String, CopyKind, AfterCopy),
     Next(String),
     Menu(MenuAction),
 }
 type Callback = Rc<dyn Fn(Action)>;
 enum RowAction {
-    Copy(CopyKind),
+    Copy(CopyKind, AfterCopy),
     GenerateHotp,
 }
 #[derive(Clone)]
@@ -210,7 +215,7 @@ define_class!(
             } else {
                 CopyKind::Current
             };
-            self.button_action(sender, RowAction::Copy(kind));
+            self.button_action(sender, RowAction::Copy(kind, AfterCopy::KeepOpen));
         }
         #[unsafe(method(nextRow:))]
         fn next_row(&self, sender: &NSButton) { self.button_action(sender, RowAction::GenerateHotp); }
@@ -639,7 +644,7 @@ impl Controller {
         if !event.isARepeat()
             && let Some(index) = self.ivars().selected.get()
         {
-            self.activate(index, RowAction::Copy(kind));
+            self.activate(index, RowAction::Copy(kind, AfterCopy::Dismiss));
         }
         true
     }
@@ -650,14 +655,14 @@ impl Controller {
             .borrow()
             .get(index)
             .map(|row| match action {
-                RowAction::Copy(kind) => {
+                RowAction::Copy(kind, after_copy) => {
                     // The next button is exclusive to HOTP; modifiers never advance it.
                     let kind = if row.next.is_some() {
                         CopyKind::Current
                     } else {
                         kind
                     };
-                    Action::Copy(row.id.clone(), kind)
+                    Action::Copy(row.id.clone(), kind, after_copy)
                 }
                 RowAction::GenerateHotp => Action::Next(row.id.clone()),
             });
@@ -1176,7 +1181,7 @@ pub fn expire_hidden() {
     });
 }
 /// Called only after a successful, still-authorized clipboard operation.
-pub fn copied(id: &str, kind: CopyKind) {
+pub fn copied(id: &str, kind: CopyKind, after_copy: AfterCopy) {
     let controller = PANEL.with(|slot| {
         slot.borrow()
             .as_ref()
@@ -1186,6 +1191,16 @@ pub fn copied(id: &str, kind: CopyKind) {
     let Some(controller) = controller else {
         return;
     };
+    let announcement = if kind == CopyKind::Next {
+        "Próximo código copiado"
+    } else {
+        "Código copiado"
+    };
+    if after_copy == AfterCopy::Dismiss {
+        controller.announce(announcement);
+        (controller.ivars().callback)(Action::Dismiss);
+        return;
+    }
     if !controller
         .ivars()
         .rows
@@ -1201,11 +1216,7 @@ pub fn copied(id: &str, kind: CopyKind) {
     controller.render(false);
 
     // A nonvisual announcement keeps confirmation available to VoiceOver.
-    controller.announce(if kind == CopyKind::Next {
-        "Próximo código copiado"
-    } else {
-        "Código copiado"
-    });
+    controller.announce(announcement);
     let weak = Weak::from_retained(&controller);
     let block = RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
         if let Some(controller) = weak.load() {

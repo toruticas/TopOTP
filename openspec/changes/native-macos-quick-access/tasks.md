@@ -124,6 +124,7 @@
 ## 18. Cópia e navegação pela busca
 
 - [x] 18.1 Destacar o primeiro resultado ao abrir ou editar a busca, navegar com ↑/↓ e copiar o atual ou o próximo TOTP com Return/Shift+Return. Validar os atalhos e a retomada com eventos AppKit e contas sintéticas.
+- [x] 18.2 Ocultar o painel pelo mesmo fluxo do Escape após uma cópia bem-sucedida por Return/Shift+Return. Validar fechamento, retomada, falha e busca sem resultados no probe AppKit.
 
 ## Evidências em andamento
 
@@ -169,3 +170,4 @@
 - Complemento 16: cópia confirmada pelo OTP verde por dois segundos, sem mensagem/resize; anúncio não visual preserva acessibilidade. Timer real, renovação, troca de conta, timers antigos e limpeza ao ocultar passaram no probe. Bloquear agrupa ícone/texto com margens simétricas; Mais usa negrito/cor terciária e as ações expandidas compartilham sua margem. Passaram 79 testes Rust, um interop, 56 checks AppKit, Clippy/rustfmt/Prettier/OpenSpec. Build arm64 `3d369abc…` instalado após inspeção, preflight normal, DMG e upgrade sintético no login aprovados; helper `72e01246…` e metadados opacos preservados, sem leitura/reset pessoal. Artefatos/rollback/recibo em `.artifacts/copy-feedback/`. Pendências manuais 7.3/7.4 continuam abertas.
 
 - Complemento 18: 96 verificações do probe AppKit com contas sintéticas passaram, incluindo Return logo após digitar, Shift+Return, Enter numérico, setas com rolagem, reordenação, busca sem resultados e Tab em Gerar próximo/Mais. A reabertura volta ao primeiro resultado e restaura o cursor quando o foco sai de uma linha e volta à busca. Relatório `.artifacts/native-quick-access/native-probe.json`. Passaram 82 testes Rust, um de interoperabilidade, 23 frontend, build web, Clippy, rustfmt, Prettier e OpenSpec. As verificações manuais 7.3/7.4 continuam abertas.
+- Item 18.2: passaram 99 verificações do probe AppKit com cópia sintética, incluindo fechamento com Return, Shift+Return e Enter numérico, reabertura com busca preservada, painel aberto em caso de falha ou ausência de resultado e feedback por clique. Relatório `.artifacts/native-quick-access/native-probe.json`. Também passaram 82 testes Rust, um de interoperabilidade, 23 frontend, build web, ESLint, Clippy, rustfmt, Prettier dos documentos alterados e validação OpenSpec.

@@ -122,7 +122,11 @@ fn click_case(context: Rc<Context>, index: usize) {
         capture(&context.controller, "native-probe-next-copied.png");
         let delayed = context.clone();
         later(0.25, move || {
-            copied(&delayed.rows[0].account.id, CopyKind::Current);
+            copied(
+                &delayed.rows[0].account.id,
+                CopyKind::Current,
+                AfterCopy::KeepOpen,
+            );
             delayed.check(
                 "currentCopyReplacesYellowWithGreen",
                 green(&delayed.controller, 0),
@@ -178,6 +182,7 @@ fn click_case(context: Rc<Context>, index: usize) {
             check,
             *context.copies.borrow() == vec![(context.rows[0].account.id.clone(), expected)]
                 && colored(&context.controller, 0, expected)
+                && context.surface.isVisible()
                 && context.controller.ivars().message.get().unwrap().isHidden(),
         );
         click_case(context.clone(), index + 1);
@@ -316,18 +321,30 @@ fn keyboard(context: Rc<Context>) {
             highlighted(&context.controller, index - 1),
         );
         post_key(&context, '\r', 36, plain);
-        post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
         let context = context.clone();
         later(0.1, move || {
             context.check(
-                "returnShortcutsCopyTheHighlightedAccount",
-                *context.copies.borrow()
-                    == vec![
-                        (id.clone(), CopyKind::Current),
-                        (id.clone(), CopyKind::Next),
-                    ]
-                    && colored(&context.controller, index - 1, CopyKind::Next),
+                "returnCopiesHighlightedAccountAndDismisses",
+                *context.copies.borrow() == vec![(id.clone(), CopyKind::Current)]
+                    && !context.surface.isVisible()
+                    && context.surface.monitor_count() == 0
+                    && context
+                        .controller
+                        .ivars()
+                        .rows
+                        .borrow()
+                        .iter()
+                        .all(|row| row.code.is_none() && row.next_code.is_none()),
             );
+            show(&context.anchor, context.rows.clone(), "keyboard-cases");
+            let search = context.controller.ivars().search.get().unwrap();
+            context.check(
+                "reopenAfterReturnRestoresSearchAndResetsSelection",
+                highlighted(&context.controller, 0)
+                    && search.currentEditor().is_some()
+                    && search.stringValue().to_string() == "o",
+            );
+            context.controller.select(index);
             post_key(&context, '\u{7f}', 51, plain);
             let context = context.clone();
             later(0.1, move || single_match(context.clone()));
@@ -344,41 +361,68 @@ fn single_match(context: Rc<Context>) {
             && ivars.search.get().unwrap().stringValue().is_empty()
             && ivars.scroll.get().unwrap().contentView().bounds().origin.y == 0.,
     );
+    post_key(&context, '5', 23, NSEventModifierFlags::empty());
+    single_match_shortcut(context, 0);
+}
+
+fn single_match_shortcut(context: Rc<Context>, index: usize) {
+    let shortcuts = [
+        (
+            '\r',
+            36,
+            NSEventModifierFlags::empty(),
+            CopyKind::Current,
+            "typingThenReturnCopiesSingleMatchAndDismisses",
+        ),
+        (
+            '\r',
+            36,
+            NSEventModifierFlags::Shift,
+            CopyKind::Next,
+            "shiftReturnCopiesNextTotpAndDismisses",
+        ),
+        (
+            '\u{3}',
+            76,
+            NSEventModifierFlags::NumericPad,
+            CopyKind::Current,
+            "numericEnterCopiesCurrentTotpAndDismisses",
+        ),
+    ];
+    let Some(&(character, key, flags, kind, check)) = shortcuts.get(index) else {
+        no_match(context);
+        return;
+    };
+    context.copies.borrow_mut().clear();
+    post_key(&context, character, key, flags);
+    later(0.1, move || {
+        context.check(
+            check,
+            !context.surface.isVisible()
+                && *context.copies.borrow() == vec![(context.rows[4].account.id.clone(), kind)],
+        );
+        show(&context.anchor, context.rows.clone(), "keyboard-cases");
+        single_match_shortcut(context.clone(), index + 1);
+    });
+}
+
+fn no_match(context: Rc<Context>) {
     context.copies.borrow_mut().clear();
     let plain = NSEventModifierFlags::empty();
-    post_key(&context, '5', 23, plain);
+    post_key(&context, 'z', 6, plain);
     post_key(&context, '\r', 36, plain);
     post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
-    post_key(&context, '\u{3}', 76, NSEventModifierFlags::NumericPad);
     later(0.1, move || {
-        let id = &context.rows[4].account.id;
+        let ivars = context.controller.ivars();
         context.check(
-            "typingThenReturnCopiesSingleMatchWithoutArrow",
-            highlighted(&context.controller, 0)
-                && context.controller.ivars().controls.borrow().len() == 1
-                && *context.copies.borrow()
-                    == vec![
-                        (id.clone(), CopyKind::Current),
-                        (id.clone(), CopyKind::Next),
-                        (id.clone(), CopyKind::Current),
-                    ],
+            "noMatchLeavesSearchEditableAndDoesNotCopy",
+            context.surface.isVisible()
+                && ivars.selected.get().is_none()
+                && ivars.controls.borrow().is_empty()
+                && ivars.search.get().unwrap().currentEditor().is_some()
+                && context.copies.borrow().is_empty(),
         );
-        context.copies.borrow_mut().clear();
-        post_key(&context, 'z', 6, plain);
-        post_key(&context, '\r', 36, plain);
-        post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
-        let context = context.clone();
-        later(0.1, move || {
-            let ivars = context.controller.ivars();
-            context.check(
-                "noMatchLeavesSearchEditableAndDoesNotCopy",
-                ivars.selected.get().is_none()
-                    && ivars.controls.borrow().is_empty()
-                    && ivars.search.get().unwrap().currentEditor().is_some()
-                    && context.copies.borrow().is_empty(),
-            );
-            hotp_keyboard(context.clone());
-        });
+        hotp_keyboard(context.clone());
     });
 }
 
@@ -389,48 +433,71 @@ fn hotp_keyboard(context: Rc<Context>) {
     hotp.account.next_counter = Some("1".into());
     hotp.remaining = None;
     hotp.next_code = None;
-    show(&context.anchor, vec![hotp.clone()], "hotp-keyboard");
+    let without_code = Row {
+        code: None,
+        ..hotp.clone()
+    };
+    show(&context.anchor, vec![without_code], "hotp-keyboard");
     let plain = NSEventModifierFlags::empty();
     post_key(&context, 's', 1, plain);
-    post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
+    post_key(&context, '\r', 36, plain);
     later(0.1, move || {
         context.check(
-            "shiftReturnOnHotpCopiesLastCode",
-            *context.copies.borrow() == vec![(hotp.account.id.clone(), CopyKind::Current)],
+            "hotpCopyFailureLeavesPanelOpenWithError",
+            *context.copies.borrow() == vec![(hotp.account.id.clone(), CopyKind::Current)]
+                && context.surface.isVisible()
+                && !context.controller.ivars().message.get().unwrap().isHidden(),
         );
+        update(vec![hotp.clone()], "hotp-keyboard");
+        verify_hotp_tab_order(context.clone(), hotp.clone());
+    });
+}
+
+fn verify_hotp_tab_order(context: Rc<Context>, hotp: Row) {
+    let search = context.controller.ivars().search.get().unwrap();
+    let range = NSRange::new(0, 1);
+    search.currentEditor().unwrap().setSelectedRange(range);
+    let plain = NSEventModifierFlags::empty();
+    post_key(&context, '\t', 48, plain);
+    later(0.1, move || {
         let ivars = context.controller.ivars();
+        let generate = ivars.controls.borrow()[0].next.clone().unwrap();
+        context.check(
+            "tabReachesGenerateHotp",
+            is_focused(&context.surface, &generate),
+        );
+        hide();
+        show(&context.anchor, vec![hotp.clone()], "hotp-keyboard");
         let search = ivars.search.get().unwrap();
-        let range = NSRange::new(0, 1);
-        search.currentEditor().unwrap().setSelectedRange(range);
+        context.check(
+            "reopenFromRowRestoresSearchFocusAndCaret",
+            highlighted(&context.controller, 0)
+                && search
+                    .currentEditor()
+                    .is_some_and(|editor| editor.selectedRange() == range),
+        );
         post_key(&context, '\t', 48, plain);
-        let (context, hotp) = (context.clone(), hotp.clone());
+        post_key(&context, '\t', 48, plain);
+        let context = context.clone();
+        let id = hotp.account.id.clone();
         later(0.1, move || {
-            let ivars = context.controller.ivars();
-            let generate = ivars.controls.borrow()[0].next.clone().unwrap();
             context.check(
-                "tabReachesGenerateHotp",
-                is_focused(&context.surface, &generate),
+                "secondTabReachesMoreFromHotp",
+                is_focused(
+                    &context.surface,
+                    context.controller.ivars().more.get().unwrap(),
+                ),
             );
-            hide();
-            show(&context.anchor, vec![hotp.clone()], "hotp-keyboard");
-            let search = ivars.search.get().unwrap();
-            context.check(
-                "reopenFromRowRestoresSearchFocusAndCaret",
-                highlighted(&context.controller, 0)
-                    && search
-                        .currentEditor()
-                        .is_some_and(|editor| editor.selectedRange() == range),
-            );
-            post_key(&context, '\t', 48, plain);
-            post_key(&context, '\t', 48, plain);
-            let context = context.clone();
+            let search = context.controller.ivars().search.get().unwrap();
+            context.surface.makeFirstResponder(Some(search));
+            context.copies.borrow_mut().clear();
+            post_key(&context, '\r', 36, NSEventModifierFlags::Shift);
+            let (context, id) = (context.clone(), id.clone());
             later(0.1, move || {
                 context.check(
-                    "secondTabReachesMoreFromHotp",
-                    is_focused(
-                        &context.surface,
-                        context.controller.ivars().more.get().unwrap(),
-                    ),
+                    "shiftReturnOnHotpCopiesLastCodeAndDismisses",
+                    *context.copies.borrow() == vec![(id.clone(), CopyKind::Current)]
+                        && !context.surface.isVisible(),
                 );
                 context.finish();
             });
