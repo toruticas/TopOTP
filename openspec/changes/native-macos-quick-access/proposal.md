@@ -13,7 +13,7 @@ A beta atual funciona, mas concentra o acesso rápido a códigos e todos os form
 
 - Substituir a apresentação cotidiana do painel web por um painel AppKit ancorado no ícone, com controles nativos, lista compacta de contas, código/validade e aparência adaptada ao sistema.
 - Ao clicar no ícone com o cofre bloqueado, solicitar imediatamente Touch ID/senha do macOS uma única vez; apresentar a lista após sucesso. Cancelamento, expiração, notificações e atualização de códigos não disparam novas tentativas automaticamente.
-- Adicionar busca nativa por serviço/conta, com destaque inicial no primeiro resultado e navegação por setas. Return copia o código selecionado e Shift+Return copia o próximo TOTP. Preservar geração HOTP explícita e incremento persistido antes de entregar o código.
+- Adicionar busca nativa por serviço/conta, com destaque inicial no primeiro resultado e navegação por setas. Return copia o código selecionado e Shift+Return copia o próximo TOTP; ambos fecham o painel após a cópia. Preservar geração HOTP explícita e incremento persistido antes de entregar o código.
 - Disponibilizar “Mais” no rodapé, expandindo uma seção nativa com Nova entrada, Escanear QR da tela, Importar, Exportar e Sair; Configurações permanece no final do painel, fora da seção; Bloquear fica à direita do cabeçalho. Preservar busca e cursor em memória ao reabrir antes de 30 segundos na mesma sessão.
 - Abrir uma janela de gerenciamento independente, com navegação para contas, cadastro/edição, transferências e configurações. Reaproveitar Vue e os formulários existentes nessa janela; clicar fora dela não a oculta.
 - Introduzir leitura de QR por seleção de uma região da tela, conforme a escolha do usuário, com captura nativa e decodificação local. A conta passa por revisão antes da confirmação; imagem e URI secreta não são gravadas em arquivos temporários nem copiadas para o clipboard.
@@ -21,7 +21,7 @@ A beta atual funciona, mas concentra o acesso rápido a códigos e todos os form
 - Corrigir a continuidade com certificado local e dono fixo dos itens, sem conta Apple. Após comprovar que o login usa partições presas ao CDHash, acrescentar um helper imutável e transporte nativo privado; certificado sozinho não é prova de atualização compatível. A transferência entre donos usa backup pela UI e namespace próprio, preservando os anteriores. Recusas encerram a operação sem diálogos de senha do Keychain, reconexão ou leituras automáticas.
 - Ampliar testes de coordenação nativa, busca, HOTP, integração da janela e QR com dados sintéticos, registrando separadamente as verificações reais de hardware/permissões.
 
-- Confirmar cópia autorizada pelo OTP verde por dois segundos, sem mensagem visível nem mudança de altura; agrupar cadeado/texto em Bloquear com margens simétricas.
+- Confirmar a cópia autorizada por clique pela cor do OTP por dois segundos, sem mensagem visível nem mudança de altura; agrupar cadeado/texto em Bloquear com margens simétricas.
 
 ## Capabilities
 

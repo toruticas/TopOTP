@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import tauriConfig from '../../src-tauri/tauri.conf.json' with { type: 'json' };
 import { loadReference } from '../compatibility/reference.mjs';
 import { verifyInOriginal } from '../compatibility/roundtrip.mjs';
 
@@ -207,7 +208,7 @@ describe('TopOTP transfer interoperability with synthetic native adapters', () =
     await $('button=Geral').click();
     await expect($('h2=Configurações')).toBeDisplayed();
     await expect($('.settings')).toHaveText(
-      expect.stringContaining('TopOTP 0.0.3'),
+      expect.stringContaining(`TopOTP ${tauriConfig.version}`),
     );
     await $('button=Contas').click();
   });

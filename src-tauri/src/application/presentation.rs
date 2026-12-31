@@ -12,6 +12,7 @@ pub enum Activation {
 pub struct Presentation {
     serial: u64,
     pending: Option<u64>,
+    copy_pending: bool,
     pub quick_visible: bool,
     pub management_visible: bool,
     pub scanning: bool,
@@ -44,6 +45,19 @@ impl Presentation {
     }
     pub fn ticket(&self) -> u64 {
         self.serial
+    }
+    pub fn begin_copy(&mut self) -> Option<u64> {
+        if self.copy_pending || !self.quick_visible {
+            return None;
+        }
+        self.copy_pending = true;
+        Some(self.ticket())
+    }
+    pub fn finish_copy(&mut self, ticket: u64) -> bool {
+        // Keep the clipboard write exclusive until it finishes, even if the
+        // panel was dismissed in the meantime.
+        self.copy_pending = false;
+        self.quick_visible && self.current(ticket)
     }
     pub fn shown(&mut self, ticket: u64) -> bool {
         if !self.current(ticket) {
@@ -139,5 +153,34 @@ mod tests {
         };
         state.hidden();
         assert!(state.shown(new));
+    }
+    #[test]
+    fn only_one_native_copy_can_be_in_flight() {
+        let mut state = Presentation::default();
+        let Activation::Present(intent) = state.activate(Phase::Unlocked) else {
+            panic!()
+        };
+        assert!(state.shown(intent));
+        assert_eq!(state.begin_copy(), Some(intent));
+        assert_eq!(state.begin_copy(), None);
+        assert!(state.finish_copy(intent));
+        assert_eq!(state.begin_copy(), Some(intent));
+    }
+    #[test]
+    fn late_copy_cannot_close_a_reopened_panel() {
+        let mut state = Presentation::default();
+        let Activation::Present(old) = state.activate(Phase::Unlocked) else {
+            panic!()
+        };
+        assert!(state.shown(old));
+        let copy = state.begin_copy().unwrap();
+        state.hidden();
+        let Activation::Present(new) = state.activate(Phase::Unlocked) else {
+            panic!()
+        };
+        assert!(state.shown(new));
+        assert_eq!(state.begin_copy(), None);
+        assert!(!state.finish_copy(copy));
+        assert_eq!(state.begin_copy(), Some(new));
     }
 }

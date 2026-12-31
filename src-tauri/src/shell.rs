@@ -265,36 +265,52 @@ fn native_action(app: &tauri::AppHandle, action: Action) {
                 let _ = shell.core.interact(&s.epoch);
             }
         }
-        Action::Copy(ref id, _) | Action::Next(ref id) => {
-            let next = matches!(&action, Action::Next(_));
-            let kind = if let Action::Copy(_, kind) = &action {
-                *kind
+        Action::Copy(ref id, _, _) | Action::Next(ref id) => {
+            let copy = if let Action::Copy(_, kind, after_copy) = &action {
+                Some((*kind, *after_copy))
             } else {
-                CopyKind::Current
+                None
             };
             let id = id.clone();
             let Ok(status) = shell.core.status() else {
                 return;
             };
+            let intent = {
+                let mut presentation = shell.presentation.lock().unwrap();
+                if copy.is_some() {
+                    let Some(ticket) = presentation.begin_copy() else {
+                        return;
+                    };
+                    ticket
+                } else {
+                    presentation.ticket()
+                }
+            };
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let result = uuid::Uuid::parse_str(&id)
                     .map_err(|_| AppError::invalid("id"))
-                    .and_then(|id| {
-                        if next {
-                            shell.core.hotp(&status.epoch, id).map(|_| ())
-                        } else if kind == CopyKind::Next {
-                            shell.core.copy_next_totp(&status.epoch, id)
-                        } else {
-                            shell.core.copy(&status.epoch, id)
-                        }
+                    .and_then(|id| match copy {
+                        Some((CopyKind::Current, _)) => shell.core.copy(&status.epoch, id),
+                        Some((CopyKind::Next, _)) => shell.core.copy_next_totp(&status.epoch, id),
+                        None => shell.core.hotp(&status.epoch, id).map(|_| ()),
                     });
                 let _ = app.run_on_main_thread(move || {
-                    if shell.core.authorized(&status.epoch, |_| Ok(())).is_ok() {
-                        match result {
-                            Ok(()) if !next => quick_access::copied(&id, kind),
-                            Ok(()) => quick_access::notice("Código gerado."),
-                            Err(error) => quick_access::notice(&error.to_string()),
+                    let current = {
+                        let mut presentation = shell.presentation.lock().unwrap();
+                        if copy.is_some() {
+                            presentation.finish_copy(intent)
+                        } else {
+                            presentation.current(intent)
+                        }
+                    };
+                    if current && shell.core.authorized(&status.epoch, |_| Ok(())).is_ok() {
+                        match (result, copy) {
+                            (Ok(()), Some((kind, after_copy))) => {
+                                quick_access::copied(&id, kind, after_copy);
+                            }
+                            (Ok(()), None) => quick_access::notice("Código gerado."),
+                            (Err(error), _) => quick_access::notice(&error.to_string()),
                         }
                     }
                 });

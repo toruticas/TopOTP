@@ -115,15 +115,15 @@ Linhas OTP MUST ter 44 pontos, preservando serviço/conta, código e ação HOTP
 #### Scenario: Feedback without a permanent copy instruction
 
 - **WHEN** há contas sem feedback pendente
-- **THEN** nenhuma instrução de cópia nem espaço dedicado a ela aparece; uma cópia explícita recebe confirmação pela cor durante dois segundos, sem linha de mensagem
+- **THEN** nenhuma instrução de cópia nem espaço dedicado a ela aparece; uma cópia por clique recebe confirmação pela cor durante dois segundos, sem linha de mensagem
 
 ### Requirement: Authorized copy confirmation
 
-Cópia concluída e ainda autorizada MUST deixar o texto do OTP atual verde por dois segundos, sem mensagem visível nem redimensionar o painel. Nova cópia MUST reiniciar o prazo, inclusive ao trocar de conta; timers antigos MUST NOT retirar confirmação mais recente. Feedback MUST ser descartado ao ocultar/resetar, sem reaparecer na reabertura. A confirmação MUST continuar disponível por anúncio não visual de acessibilidade.
+Cópia concluída e ainda autorizada MUST ter anúncio não visual de acessibilidade. Se a ação mantém o painel aberto, a linha MUST ficar verde (código atual) ou amarela (próximo) por dois segundos, sem mensagem visível ou redimensionamento. Nova confirmação por cor MUST reiniciar o prazo, inclusive ao trocar de conta; timers antigos MUST NOT retirar confirmação mais recente. Ocultar ou resetar MUST descartar o feedback.
 
 #### Scenario: Copy again before feedback expires
 
-- **WHEN** outra cópia autorizada termina antes do feedback anterior expirar, inclusive para outra conta
+- **WHEN** outra cópia por clique termina antes do feedback anterior expirar, inclusive para outra conta
 - **THEN** o novo feedback dura dois segundos, é anunciado de forma não visual e não é removido pelo timer antigo nem redimensiona o painel
 
 ### Requirement: Passive native row hover
@@ -146,17 +146,32 @@ O próximo TOTP MUST aparecer abaixo do atual, com fonte menor e contraste secun
 
 ### Requirement: Native search and keyboard interaction
 
-A busca MUST filtrar serviço e conta em tempo real, sem distinção de caso/acentos e sem persistir histórico. Ao abrir ou editar o filtro, o primeiro resultado MUST ficar selecionado e visível. Na busca, ↑/↓ MUST mover e revelar a seleção; Return e Shift+Return MUST copiar o atual e o próximo TOTP, respectivamente. Mais MUST ser acessível por teclado e leitor de tela. Cofre vazio e busca sem resultados MUST ter mensagens distintas. Rótulos importados MUST ser tratados como texto.
+A busca MUST filtrar serviço e conta em tempo real, ignorando caso e acentos, sem histórico. Ao abrir ou editar, o primeiro resultado MUST ficar selecionado e visível. ↑/↓ MUST mover e revelar a seleção. Return e Shift+Return MUST copiar o TOTP atual e o próximo, respectivamente, e fechar o painel após o sucesso. Mais MUST ser acessível por teclado e leitor de tela. Cofre vazio e busca sem resultados MUST ter mensagens distintas. Rótulos importados MUST ser texto.
 
 #### Scenario: Filter and activate from the keyboard
 
-- **WHEN** o usuário digita parte de um serviço ou conta e pressiona Return ou Shift+Return
-- **THEN** a cópia usa a primeira conta encontrada, ou outra selecionada pelas setas, mesmo quando só há um resultado
+- **WHEN** o usuário digita parte de um serviço ou conta e pressiona Return (inclusive Enter numérico) ou Shift+Return
+- **THEN** a cópia usa a primeira conta encontrada, ou outra selecionada pelas setas, mesmo quando só há um resultado; após o sucesso, o painel fecha como no Escape e o código fica no clipboard
 
 #### Scenario: Copy a selected HOTP from the search field
 
 - **WHEN** uma conta HOTP está selecionada e o usuário pressiona Return ou Shift+Return
-- **THEN** a ação copia somente o último código emitido, quando disponível, sem gerar outro
+- **THEN** se já existe um código emitido, a ação o copia e fecha o painel sem gerar outro
+
+#### Scenario: Copy fails while the panel is open
+
+- **WHEN** a cópia pelo teclado falha com a sessão ainda válida, inclusive se não há código HOTP emitido
+- **THEN** o painel permanece aberto e informa a falha
+
+#### Scenario: Copy completes after reopening the panel
+
+- **WHEN** uma cópia pelo teclado termina depois que o usuário fecha e reabre o painel
+- **THEN** a conclusão da ação anterior não fecha a nova abertura
+
+#### Scenario: Copy shortcuts in quick succession
+
+- **WHEN** outra cópia é solicitada no painel enquanto a primeira ainda está em andamento
+- **THEN** a segunda solicitação não enfileira outra gravação no clipboard
 
 #### Scenario: Tab through a selected HOTP
 
@@ -171,7 +186,7 @@ A busca MUST filtrar serviço e conta em tempo real, sem distinção de caso/ace
 #### Scenario: Empty result with an imported label
 
 - **WHEN** a busca não encontra uma conta, inclusive após importar rótulos contendo marcação
-- **THEN** o app informa ausência de resultados, mantém a busca editável e as ações do rodapé acessíveis, não copia com Return e não interpreta rótulos como conteúdo executável
+- **THEN** o app informa ausência de resultados, mantém o painel aberto com a busca editável e as ações do rodapé acessíveis, não copia com Return e não interpreta rótulos como conteúdo executável
 
 ### Requirement: Search availability for an empty vault
 

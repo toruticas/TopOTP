@@ -1,5 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import packageInfo from '../../package.json';
 import App from './App.vue';
 import AccountForm from '../features/accounts/AccountForm.vue';
 import ImportForm from '../features/transfer/ImportForm.vue';
@@ -272,7 +273,7 @@ describe('vault presentation boundaries', () => {
     finish({ phase: 'unlocked', epoch: '2' });
     await flushPromises();
     expect(wrapper.get('h2').text()).toBe('Configurações');
-    expect(wrapper.text()).toContain('TopOTP 0.0.3');
+    expect(wrapper.text()).toContain(`TopOTP ${packageInfo.version}`);
     listeners.get('vault-changed')?.({
       payload: { phase: 'unlocked', epoch: '2' },
     });
