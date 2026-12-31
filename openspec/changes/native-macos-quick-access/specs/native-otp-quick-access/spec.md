@@ -168,6 +168,11 @@ A busca MUST filtrar serviço e conta em tempo real, ignorando caso e acentos, s
 - **WHEN** uma cópia pelo teclado termina depois que o usuário fecha e reabre o painel
 - **THEN** a conclusão da ação anterior não fecha a nova abertura
 
+#### Scenario: Copy shortcuts in quick succession
+
+- **WHEN** outra cópia é solicitada no painel enquanto a primeira ainda está em andamento
+- **THEN** a segunda solicitação não enfileira outra gravação no clipboard
+
 #### Scenario: Tab through a selected HOTP
 
 - **WHEN** a busca tem foco e a conta selecionada é HOTP

@@ -275,7 +275,17 @@ fn native_action(app: &tauri::AppHandle, action: Action) {
             let Ok(status) = shell.core.status() else {
                 return;
             };
-            let intent = shell.presentation.lock().unwrap().ticket();
+            let intent = {
+                let mut presentation = shell.presentation.lock().unwrap();
+                if copy.is_some() {
+                    let Some(ticket) = presentation.begin_copy() else {
+                        return;
+                    };
+                    ticket
+                } else {
+                    presentation.ticket()
+                }
+            };
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let result = uuid::Uuid::parse_str(&id)
@@ -286,7 +296,14 @@ fn native_action(app: &tauri::AppHandle, action: Action) {
                         None => shell.core.hotp(&status.epoch, id).map(|_| ()),
                     });
                 let _ = app.run_on_main_thread(move || {
-                    let current = shell.presentation.lock().unwrap().current(intent);
+                    let current = {
+                        let mut presentation = shell.presentation.lock().unwrap();
+                        if copy.is_some() {
+                            presentation.finish_copy(intent)
+                        } else {
+                            presentation.current(intent)
+                        }
+                    };
                     if current && shell.core.authorized(&status.epoch, |_| Ok(())).is_ok() {
                         match (result, copy) {
                             (Ok(()), Some((kind, after_copy))) => {
